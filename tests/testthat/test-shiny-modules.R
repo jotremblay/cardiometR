@@ -374,3 +374,69 @@ test_that("threshold override persists through apply_threshold_override", {
   expect_equal(out@vt1_vo2, 1800)
   expect_equal(out@vt2_vo2, 2600)
 })
+
+test_that("mod_plots_ui includes new whippr visual options and mod_plots_server preserves selection across language switches", {
+  skip_if_not_installed("shiny")
+  skip_if_not_installed("bslib")
+
+  choices <- cardiometR:::plot_type_choices("en")
+  expect_true(all(c("panel", "threshold_panel", "vent_indices", "outliers", "percentile") %in% choices))
+
+  analysis <- create_mock_cpet_analysis(with_rest = TRUE)
+  lang_rv <- shiny::reactiveVal("en")
+
+  shiny::testServer(
+    mod_plots_server,
+    args = list(
+      language = lang_rv,
+      analysis = shiny::reactive(analysis),
+      settings = shiny::reactive(list(averaging_window = 30, gross_efficiency = 20)),
+      dark_mode = shiny::reactive(FALSE)
+    ),
+    {
+      session$setInputs(plot_type = "vent_indices", download_format = "png",
+                        include_phases = FALSE, show_rf_isolines = FALSE, mvv_input = NA_real_)
+      expect_s3_class(current_plot(), "patchwork")
+      session$setInputs(plot_type = "percentile")
+      expect_s3_class(current_plot(), "ggplot")
+      lang_rv("fr")
+      session$flushReact()
+      expect_s3_class(current_plot(), "ggplot")
+    }
+  )
+})
+
+test_that("mod_results_server renders ventilatory_indices_display", {
+  skip_if_not_installed("shiny")
+  sim <- simulate_cpet_breaths("ramp", duration_s = 360, rest_s = 60, recovery_s = 90, seed = 41)
+
+  shiny::testServer(
+    mod_results_server,
+    args = list(
+      language = shiny::reactiveVal("en"),
+      cpet_data = shiny::reactive(sim),
+      participant = shiny::reactive(sim@participant),
+      settings = shiny::reactive(list(
+        averaging_method = "rolling",
+        averaging_window = 30,
+        threshold_methods = c("v_slope", "ve_vo2"),
+        protocol = "ramp",
+        stage_duration = 60,
+        increment_size = 25,
+        modality = "cycling",
+        starting_intensity = 0,
+        athlete_sport = "cycling",
+        athlete_level = "recreational"
+      )),
+      prediction_source = shiny::reactive("jones"),
+      dark_mode = shiny::reactive(FALSE),
+      threshold_override = shiny::reactive(NULL)
+    ),
+    {
+      a <- analysis()
+      expect_true(S7::S7_inherits(a@ventilatory_indices, VentilatoryIndices))
+      vi_ui <- output$ventilatory_indices_display
+      expect_true(!is.null(vi_ui))
+    }
+  )
+})

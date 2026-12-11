@@ -26,7 +26,7 @@ mod_upload_ui <- function(id, language = "en") {
           shiny::fileInput(
             ns("file"),
             label = tr("upload_prompt", language),
-            accept = c(".xlsx", ".xls"),
+            accept = c(".xlsx", ".xls", ".csv", ".tsv", ".txt"),
             buttonLabel = tr("browse", language),
             placeholder = if (identical(language, "fr")) "Aucun fichier s\u00e9lectionn\u00e9" else "No file selected",
             width = "100%"
@@ -155,6 +155,8 @@ mod_upload_server <- function(id, language) {
         return(
           shiny::div(
             class = "empty-state",
+            role = "status",
+            `aria-live` = "polite",
             shiny::icon("cloud-arrow-up"),
             shiny::p(tr("upload_prompt", lang))
           )
@@ -167,12 +169,16 @@ mod_upload_server <- function(id, language) {
         if (val@is_valid) {
           shiny::div(
             class = "alert alert-success",
+            role = "status",
+            `aria-live` = "polite",
             shiny::icon("check-circle"),
             tr("validation_passed", lang)
           )
         } else {
           shiny::div(
             class = "alert alert-danger",
+            role = "alert",
+            `aria-live` = "assertive",
             shiny::icon("exclamation-circle"),
             tr("validation_errors", lang)
           )

@@ -431,13 +431,13 @@ mod_report_server <- function(id, language, analysis, settings = shiny::reactive
           class = "preview-plot-row",
           shiny::div(
             class = "preview-plot",
-            shiny::div(class = "preview-plot-title", tr("plot_gas", lang)),
-            shiny::plotOutput(ns("preview_plot_gas"), height = "150px")
+            shiny::div(class = "preview-plot-title", tr("plot_vslope", lang)),
+            shiny::plotOutput(ns("preview_plot_vslope"), height = "250px")
           ),
           shiny::div(
             class = "preview-plot",
-            shiny::div(class = "preview-plot-title", tr("plot_vent_eq", lang)),
-            shiny::plotOutput(ns("preview_plot_vent"), height = "150px")
+            shiny::div(class = "preview-plot-title", tr("plot_predicted", lang)),
+            shiny::plotOutput(ns("preview_plot_predicted"), height = "250px")
           )
         ),
 
@@ -448,9 +448,9 @@ mod_report_server <- function(id, language, analysis, settings = shiny::reactive
             shiny::tags$strong(tr("threshold_results", lang)),
             shiny::p(
               class = "small mt-2 mb-0",
-              sprintf("SV1 : %.0f mL/min", a@thresholds@vt1_vo2),
+              sprintf("%s: %.0f mL/min", tr("vt1_short", lang), a@thresholds@vt1_vo2),
               if (!is.null(a@thresholds@vt2_vo2) && !is.na(a@thresholds@vt2_vo2)) {
-                sprintf(" \u00b7 SV2 : %.0f mL/min", a@thresholds@vt2_vo2)
+                sprintf(" \u00b7 %s: %.0f mL/min", tr("vt2_short", lang), a@thresholds@vt2_vo2)
               }
             )
           )
@@ -494,16 +494,28 @@ mod_report_server <- function(id, language, analysis, settings = shiny::reactive
 
     # The preview figures. They use the same functions the PDF uses, so
     # what the operator sees is what gets printed.
-    output$preview_plot_gas <- shiny::renderPlot({
+    output$preview_plot_vslope <- shiny::renderPlot({
       a <- analysis()
       shiny::req(a)
-      plot_gas_exchange(a, language = language())
+      plot_v_slope(a, language = language(), dark = FALSE)
     }, res = 96)
 
-    output$preview_plot_vent <- shiny::renderPlot({
+    output$preview_plot_predicted <- shiny::renderPlot({
       a <- analysis()
       shiny::req(a)
-      plot_ventilatory_equivalents(a, language = language())
+      s <- settings()
+      sport_val <- s$athlete_sport
+      sport <- if (!is.null(sport_val) && nchar(sport_val) > 0 && sport_val != "general") {
+        sport_val
+      } else NULL
+      plot_predicted_comparison(
+        a,
+        sport = sport,
+        level = s$athlete_level %||% "recreational",
+        language = language(),
+        show_citation = FALSE,
+        dark = FALSE
+      )
     }, res = 96)
 
     # Download handler for PDF generation

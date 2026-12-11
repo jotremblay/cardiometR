@@ -98,7 +98,8 @@ app_server <- function(input, output, session) {
     language,
     averaged_data = results_result$averaged_data,
     settings = settings_result$settings,
-    override = threshold_override
+    override = threshold_override,
+    dark_mode = dark_mode
   )
 
   # ---- Module: Plots ----

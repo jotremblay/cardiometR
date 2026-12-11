@@ -1,5 +1,59 @@
 # cardiometR ggplot2 theme and palette helpers
 
+#' Semantic Clinical CPET Colors
+#'
+#' @description
+#' Maps physiological domains (oxygen uptake, CO2 output, heart rate, minute
+#' ventilation, RER, ventilatory thresholds, and normative references) to a
+#' unified Okabe-Ito colorblind-safe palette calibrated for light and dark UI
+#' backgrounds.
+#'
+#' @param dark Logical; return dark-background-calibrated colors.
+#' @return A named list of hex color strings.
+#' @keywords internal
+cpet_clinical_colors <- function(dark = FALSE) {
+  if (isTRUE(dark)) {
+    list(
+      vo2 = "#56B4E9",
+      vco2 = "#F08A4B",
+      hr = "#E07AA3",
+      ve = "#2EC4B6",
+      rer = "#F4A236",
+      vt1 = "#2EC4B6",
+      vt2 = "#F08A4B",
+      measured = "#56B4E9",
+      predicted = "#6B7280",
+      athlete_norm = "#F59E0B",
+      ref_line = "#9CA3AF",
+      ref_band = "#94A3B8",
+      fg = "#E5E7EB",
+      muted = "#9CA3AF",
+      bg = "#212529",
+      pt_fill = "#212529"
+    )
+  } else {
+    list(
+      vo2 = "#0072B2",
+      vco2 = "#D55E00",
+      hr = "#B8336A",
+      ve = "#007A6E",
+      rer = "#B76E00",
+      vt1 = "#009E73",
+      vt2 = "#D55E00",
+      measured = "#0072B2",
+      predicted = "#CBD5E1",
+      athlete_norm = "#D97706",
+      ref_line = "#6B7280",
+      ref_band = "#94A3B8",
+      fg = "#1F2D3D",
+      muted = "#4B5563",
+      bg = "white",
+      pt_fill = "white"
+    )
+  }
+}
+
+
 #' Okabe-Ito Colorblind-Safe Palette for cardiometR
 #'
 #' @description
@@ -39,27 +93,37 @@ palette_cardiometr <- function() {
 #'   backgrounds, light axis/text colours) so ggplot output reads on a
 #'   dark Shiny shell. Default `FALSE` is identical to the original
 #'   light-on-white theme used by Typst PDF reports.
+#' @param style Visual theme preset: `"default"` (cardiometR standard) or
+#'   `"publication"` (*Acta Physiologica* / `whippr`-inspired journal style
+#'   with outward ticks, crisp axes, and horizontal-only subtle gridlines).
 #' @return A ggplot2 theme object.
 #' @examples
 #' \dontrun{
 #' library(ggplot2)
 #' ggplot(mtcars, aes(wt, mpg)) + geom_point() + theme_cardiometr()
+#' ggplot(mtcars, aes(wt, mpg)) + geom_point() + theme_cardiometr(style = "publication")
 #' }
 #' @export
-theme_cardiometr <- function(base_size = 12, dark = FALSE) {
+theme_cardiometr <- function(base_size = 12,
+                             dark = FALSE,
+                             style = c("default", "publication")) {
+  style <- match.arg(style)
   if (isTRUE(dark)) {
-    bg    <- "#212529"
-    fg    <- "#E5E7EB"
-    grid  <- "#3A4149"
-    axis  <- "#9AA0A6"
+    bg     <- "#212529"
+    fg     <- "#E5E7EB"
+    muted  <- "#9CA3AF"
+    grid   <- "#3A4149"
+    axis   <- "#9AA0A6"
   } else {
-    bg    <- "white"
-    fg    <- "#1f2d3d"
-    grid  <- "#E5E7EB"
-    axis  <- "#374151"
+    bg     <- "white"
+    fg     <- "#1f2d3d"
+    muted  <- "#4B5563"
+    grid   <- "#E5E7EB"
+    axis   <- "#374151"
   }
-  ggplot2::theme_minimal(base_size = base_size, base_family = "") |>
-    (\(th) th + ggplot2::theme(
+
+  base <- ggplot2::theme_minimal(base_size = base_size, base_family = "") +
+    ggplot2::theme(
       text = ggplot2::element_text(
         family = "Inter, Helvetica, Arial, sans-serif",
         color = fg
@@ -75,14 +139,50 @@ theme_cardiometr <- function(base_size = 12, dark = FALSE) {
       axis.title.x = ggplot2::element_text(margin = ggplot2::margin(t = 6)),
       axis.title.y = ggplot2::element_text(margin = ggplot2::margin(r = 6)),
       plot.title = ggplot2::element_text(face = "bold", color = fg),
-      plot.subtitle = ggplot2::element_text(color = fg),
-      plot.caption = ggplot2::element_text(color = fg),
+      plot.title.position = "plot",
+      plot.subtitle = ggplot2::element_text(color = muted),
+      plot.caption = ggplot2::element_text(color = muted),
       legend.position = "bottom",
-      legend.background = ggplot2::element_rect(fill = bg, color = NA),
+      legend.background = ggplot2::element_rect(fill = "transparent", color = NA),
+      legend.key = ggplot2::element_blank(),
       legend.text = ggplot2::element_text(color = fg),
       legend.title = ggplot2::element_text(color = fg),
       strip.text = ggplot2::element_text(face = "bold", color = fg)
-    ))()
+    )
+
+  if (identical(style, "publication")) {
+    base <- base +
+      ggplot2::theme(
+        panel.grid.major.x = ggplot2::element_blank(),
+        panel.grid.major.y = ggplot2::element_line(color = grid, linewidth = 0.25),
+        axis.line = ggplot2::element_line(color = fg, linewidth = 0.6),
+        axis.ticks = ggplot2::element_line(color = fg, linewidth = 0.5),
+        axis.ticks.length = grid::unit(3.5, "pt"),
+        strip.background = ggplot2::element_blank(),
+        legend.background = ggplot2::element_rect(fill = "transparent", color = NA),
+        legend.key = ggplot2::element_blank(),
+        plot.margin = ggplot2::margin(8, 10, 8, 8)
+      )
+  }
+
+  base
+}
+
+
+#' Open-Circle CPET Point Layer
+#'
+#' @keywords internal
+geom_cpet_points <- function(color = "#0072B2", fill = "white", size = 2.0,
+                             stroke = 0.6, alpha = 0.85, ...) {
+  ggplot2::geom_point(
+    shape = 21,
+    color = color,
+    fill = fill,
+    size = size,
+    stroke = stroke,
+    alpha = alpha,
+    ...
+  )
 }
 
 

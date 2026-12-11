@@ -15,14 +15,13 @@ mod_thresholds_ui <- function(id, language = "en") {
   bslib::card(
     class = "threshold-review",
     bslib::card_header(
-      class = "d-flex align-items-center gap-2",
+      class = "d-flex flex-wrap align-items-center gap-2",
       shiny::span(
         shiny::icon("crosshairs"),
         shiny::span(id = ns("review_header"), tr("threshold_review", language))
       ),
-      shiny::span(class = "badge-proposal", tr("threshold_proposal", language)),
       shiny::div(
-        class = "ms-auto",
+        class = "ms-auto segmented-control",
         shiny::radioButtons(
           ns("mode"),
           label = NULL,
@@ -47,8 +46,22 @@ mod_thresholds_ui <- function(id, language = "en") {
       ),
 
       shiny::div(
-        class = "plot-container",
-        shiny::plotOutput(ns("vslope_plot"), height = "340px")
+        class = "d-flex justify-content-end mb-2 segmented-control",
+        shiny::radioButtons(
+          ns("plot_view"),
+          label = NULL,
+          choices = stats::setNames(
+            c("vslope", "panel"),
+            c("V-slope", tr("threshold_panel_view", language))
+          ),
+          selected = "vslope",
+          inline = TRUE
+        )
+      ),
+
+      shiny::div(
+        class = "plot-container plot-narrow",
+        shiny::plotOutput(ns("vslope_plot"), height = "auto")
       ),
 
       shiny::conditionalPanel(
@@ -92,7 +105,7 @@ mod_thresholds_ui <- function(id, language = "en") {
 #'
 #' @keywords internal
 mod_thresholds_server <- function(id, language, averaged_data, settings,
-                                  override) {
+                                  override, dark_mode = shiny::reactive(FALSE)) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
 
@@ -256,11 +269,11 @@ mod_thresholds_server <- function(id, language, averaged_data, settings,
             shiny::div(
               class = "method-card-values",
               shiny::div(
-                shiny::div(class = "method-card-label", "SV1"),
+                shiny::div(class = "method-card-label", tr("vt1_short", lang)),
                 shiny::div(class = "method-card-value", fmt_vo2(th, "vt1"))
               ),
               shiny::div(
-                shiny::div(class = "method-card-label", "SV2"),
+                shiny::div(class = "method-card-label", tr("vt2_short", lang)),
                 shiny::div(class = "method-card-value", fmt_vo2(th, "vt2"))
               )
             ),
@@ -289,8 +302,19 @@ mod_thresholds_server <- function(id, language, averaged_data, settings,
       } else {
         Thresholds(vt1_vo2 = cur$vt1_vo2, vt2_vo2 = cur$vt2_vo2)
       }
-      plot_v_slope(data, thresholds = th, language = language())
-    }, res = 96)
+      if (identical(input$plot_view %||% "vslope", "panel")) {
+        plot_threshold_panel(data, thresholds = th, language = language(), dark = isTRUE(dark_mode()))
+      } else {
+        plot_v_slope(data, thresholds = th, language = language(), dark = isTRUE(dark_mode()))
+      }
+    }, res = 96, bg = "transparent",
+    width = function() {
+      cw <- session$clientData[[paste0("output_", ns("vslope_plot"), "_width")]] %||% 440
+      max(260, min(cw, 440))
+    },
+    height = function() {
+      if (identical(input$plot_view %||% "vslope", "panel")) 660 else 420
+    })
 
     output$readout <- shiny::renderUI({
       lang <- language()
@@ -321,10 +345,10 @@ mod_thresholds_server <- function(id, language, averaged_data, settings,
 
       shiny::div(
         class = "readout-row",
-        cell(paste("SV1", "VO2"), lmin(vt1), tr("unit_l_min", lang)),
-        cell(paste("SV1", tr("pct_of_peak", lang)), pct(vt1), tr("peak_values", lang)),
-        cell(paste("SV2", "VO2"), lmin(vt2), tr("unit_l_min", lang)),
-        cell(paste("SV2", tr("pct_of_peak", lang)), pct(vt2), tr("peak_values", lang))
+        cell(paste(tr("vt1_short", lang), "VO2"), lmin(vt1), tr("unit_l_min", lang)),
+        cell(paste(tr("vt1_short", lang), tr("pct_of_peak", lang)), pct(vt1), tr("peak_values", lang)),
+        cell(paste(tr("vt2_short", lang), "VO2"), lmin(vt2), tr("unit_l_min", lang)),
+        cell(paste(tr("vt2_short", lang), tr("pct_of_peak", lang)), pct(vt2), tr("peak_values", lang))
       )
     })
 
@@ -352,6 +376,15 @@ mod_thresholds_server <- function(id, language, averaged_data, settings,
             tr("threshold_mode_compare", lang))
         ),
         selected = input$mode %||% "auto",
+        inline = TRUE
+      )
+      shiny::updateRadioButtons(
+        session, "plot_view",
+        choices = stats::setNames(
+          c("vslope", "panel"),
+          c("V-slope", tr("threshold_panel_view", lang))
+        ),
+        selected = input$plot_view %||% "vslope",
         inline = TRUE
       )
       shiny::updateSliderInput(session, "vt1_vo2", label = tr("vt1_short", lang))

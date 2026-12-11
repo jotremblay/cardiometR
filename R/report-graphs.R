@@ -55,17 +55,16 @@ generate_report_graphs <- function(analysis, language = "en",
 
   plots <- report_graph_cache$plots
 
-  # Generate 9-panel plot
+  # Generate 9-panel plot (near-square clinical Wasserman grid, 300 DPI)
   panel_file <- tempfile("cpet_panel_", fileext = ".png")
-  ggplot2::ggsave(panel_file, plots$panel, width = 10, height = 10, dpi = 150)
+  ggplot2::ggsave(panel_file, plots$panel, width = 9.5, height = 9.0, dpi = 300)
 
-  # Generate V-slope plot
+  # Generate side-by-side lead figures with matched height for Typst 2-col grid
   vslope_file <- tempfile("vslope_", fileext = ".png")
-  ggplot2::ggsave(vslope_file, plots$vslope, width = 6, height = 5, dpi = 150)
+  ggplot2::ggsave(vslope_file, plots$vslope, width = 5.2, height = 5.0, dpi = 300)
 
-  # Generate predicted comparison plot (with optional athlete norms)
   predicted_file <- tempfile("predicted_comparison_", fileext = ".png")
-  ggplot2::ggsave(predicted_file, plots$predicted, width = 10, height = 5, dpi = 150)
+  ggplot2::ggsave(predicted_file, plots$predicted, width = 5.2, height = 5.0, dpi = 300)
 
   out <- list(
     graph_panel = panel_file,
@@ -74,22 +73,22 @@ generate_report_graphs <- function(analysis, language = "en",
   )
 
   # Phase 7: VO2-power slope, z-score strip, longitudinal delta
-  try_save <- function(expr, name, w = 7, h = 3.5) {
+  try_save <- function(expr, name, w = 6.8, h = 3.6) {
     p <- tryCatch(expr, error = function(e) NULL)
     if (is.null(p)) return(NULL)
     f <- tempfile(paste0(name, "_"), fileext = ".png")
     tryCatch({
-      ggplot2::ggsave(f, p, width = w, height = h, dpi = 200)
+      ggplot2::ggsave(f, p, width = w, height = h, dpi = 300)
       f
     }, error = function(e) NULL)
   }
 
   slope_file <- try_save(plot_vo2_power_slope(analysis, language = language),
-                         "vo2_power_slope")
+                         "vo2_power_slope", w = 6.8, h = 3.6)
   if (!is.null(slope_file)) out$graph_slope <- slope_file
 
   zstrip_file <- try_save(plot_zscore_strip(analysis, language = language),
-                          "zscore_strip", w = 7, h = 3)
+                          "zscore_strip", w = 6.8, h = 2.6)
   if (!is.null(zstrip_file)) out$graph_zstrip <- zstrip_file
 
   pid <- tryCatch(analysis@data@participant@id, error = function(e) "")
@@ -97,7 +96,7 @@ generate_report_graphs <- function(analysis, language = "en",
   if (is.data.frame(prior) && nrow(prior) > 0) {
     long_file <- try_save(
       plot_longitudinal_delta(analysis, prior, language = language),
-      "longitudinal_delta", w = 7, h = 3.5)
+      "longitudinal_delta", w = 6.8, h = 3.2)
     if (!is.null(long_file)) out$graph_longitudinal <- long_file
   }
 

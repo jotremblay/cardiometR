@@ -25,7 +25,7 @@ app_brand_subtitle <- function(lang) {
 #' @keywords internal
 app_ui <- function() {
   lang <- getOption("cardiometR.language", "fr")
-  app_page <- function(...) shiny::div(class = "app-page", ...)
+  app_page <- function(...) shiny::div(class = "app-page", role = "region", ...)
 
   brand_path <- system.file("app/_brand.yml", package = "cardiometR")
   use_brand <- utils::packageVersion("bslib") >= "0.7.0" &&
@@ -109,6 +109,10 @@ app_ui <- function() {
             var el = document.getElementById(id);
             if (el) el.textContent = data[id];
           });
+        });
+        Shiny.addCustomMessageHandler('toggle_plot_narrow', function(data) {
+          var el = document.getElementById(data.id);
+          if (el) el.classList.toggle('plot-narrow', !!data.narrow);
         });
         Shiny.addCustomMessageHandler('update_input_label', function(data) {
           var label = document.querySelector('label[for=\"' + data.id + '\"]');
@@ -227,11 +231,12 @@ app_ui <- function() {
     bslib::nav_item(
       shiny::div(
         class = "app-toolbar",
-        bslib::input_dark_mode(id = "dark_mode"),
+        bslib::input_dark_mode(id = "dark_mode", mode = "light"),
         shiny::actionButton(
           "lang_switch",
           label = if (lang == "en") "FR" else "EN",
-          class = "btn-outline-light btn-sm"
+          class = "btn-outline-light btn-sm",
+          `aria-label` = if (lang == "en") "Switch language to French" else "Passer l'interface en anglais"
         )
       )
     )

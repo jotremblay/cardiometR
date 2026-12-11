@@ -91,6 +91,32 @@ mod_quality_ui <- function(id, language = "en") {
           value = "recommendations",
           icon = shiny::icon("lightbulb"),
           shiny::uiOutput(ns("recommendations"))
+        ),
+        bslib::accordion_panel(
+          title = shiny::tagList(
+            shiny::span(id = ns("outlier_cleaning_title"), tr("outlier_cleaning_title", language))
+          ),
+          value = "outlier_cleaning",
+          icon = shiny::icon("broom"),
+          shiny::plotOutput(
+            ns("outlier_plot"),
+            height = "260px",
+            brush = shiny::brushOpts(id = ns("outlier_brush"), resetOnNew = TRUE)
+          ),
+          shiny::div(
+            class = "d-flex gap-2 mt-2 align-items-center",
+            shiny::actionButton(
+              ns("exclude_brushed"),
+              tr("exclude_brushed_points", language),
+              class = "btn-outline-danger btn-sm"
+            ),
+            shiny::actionButton(
+              ns("reset_exclusions"),
+              tr("reset_exclusions", language),
+              class = "btn-outline-secondary btn-sm"
+            )
+          ),
+          shiny::verbatimTextOutput(ns("cleaner_code"))
         )
       ),
 
@@ -153,13 +179,13 @@ mod_quality_server <- function(id, language, cpet_data, analysis) {
         ns("quality_header"), ns("maximal_criteria_title"),
         ns("protocol_quality_title"), ns("data_quality_title"),
         ns("stage_details_title"), ns("recommendations_title"),
-        ns("optional_criteria_title")
+        ns("outlier_cleaning_title"), ns("optional_criteria_title")
       )
       texts <- c(
         tr("quality_dashboard", lang), tr("maximal_criteria", lang),
         tr("protocol_quality", lang), tr("data_quality", lang),
         tr("stage_details", lang), tr("recommendations", lang),
-        tr("optional_criteria", lang)
+        tr("outlier_cleaning_title", lang), tr("optional_criteria", lang)
       )
       session$sendCustomMessage("update_text", as.list(stats::setNames(texts, ids)))
 
@@ -167,6 +193,55 @@ mod_quality_server <- function(id, language, cpet_data, analysis) {
       shiny::updateNumericInput(session, "rpe_input", label = tr("rpe_label", lang))
       shiny::updateNumericInput(session, "lactate_input", label = tr("lactate_label", lang))
       shiny::updateActionButton(session, "update_criteria", label = tr("update_assessment", lang))
+      shiny::updateActionButton(session, "exclude_brushed", label = tr("exclude_brushed_points", lang))
+      shiny::updateActionButton(session, "reset_exclusions", label = tr("reset_exclusions", lang))
+    })
+
+    # Manual breath outlier exclusions
+    manual_excluded <- shiny::reactiveVal(integer())
+    shiny::observeEvent(cpet_data(), {
+      manual_excluded(integer())
+    })
+
+    cleaned_preview <- shiny::reactive({
+      data <- cpet_data()
+      shiny::req(data)
+      clean_breaths(
+        data,
+        method = "local",
+        remove = FALSE,
+        excluded_rows = manual_excluded()
+      )
+    })
+
+    shiny::observeEvent(input$exclude_brushed, {
+      cp <- cleaned_preview()
+      shiny::req(cp, input$outlier_brush)
+      df_plot <- cp@breaths
+      df_plot$time_min <- df_plot$time_s / 60
+      df_plot$.row_idx <- seq_len(nrow(df_plot))
+      brushed <- shiny::brushedPoints(df_plot, input$outlier_brush, xvar = "time_min", yvar = "vo2_ml")
+      if (nrow(brushed) > 0L) {
+        manual_excluded(sort(unique(c(manual_excluded(), brushed$.row_idx))))
+      }
+    })
+
+    shiny::observeEvent(input$reset_exclusions, {
+      manual_excluded(integer())
+    })
+
+    output$outlier_plot <- shiny::renderPlot({
+      cp <- cleaned_preview()
+      shiny::req(cp)
+      plot_outliers(cp, language = language())
+    }, res = 96)
+
+    output$cleaner_code <- shiny::renderText({
+      rows <- manual_excluded()
+      if (length(rows) == 0L) {
+        return("")
+      }
+      sprintf("set_outliers(data, rows = c(%s))", paste(rows, collapse = ", "))
     })
 
     # Reactive for optional criteria
@@ -576,7 +651,8 @@ mod_quality_server <- function(id, language, cpet_data, analysis) {
 
     # Return quality assessment
     list(
-      quality = quality
+      quality = quality,
+      excluded_rows = manual_excluded
     )
   })
 }

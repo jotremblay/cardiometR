@@ -30,6 +30,9 @@ mod_results_ui <- function(id, language = "en") {
       # Resting values (rendered only when a leading rest block exists)
       shiny::uiOutput(ns("resting_display")),
 
+      # Ventilatory efficiency and recovery indices
+      shiny::uiOutput(ns("ventilatory_indices_display")),
+
       shiny::tags$hr(class = "section-divider"),
 
       # Thresholds table (legacy point estimates)
@@ -75,11 +78,11 @@ mod_results_server <- function(id, language, cpet_data, participant, settings,
       lang <- language()
       ids <- c(ns("results_header"), ns("peak_title"), ns("norm_header"),
                ns("threshold_title"), ns("stage_title"), ns("export_label"),
-               ns("resting_title"))
+               ns("resting_title"), ns("vent_indices_title"))
       texts <- c(tr("peak_values", lang), tr("detailed_peak_values", lang),
                  tr("normative_comparison", lang), tr("threshold_results", lang),
                  tr("stage_results", lang), tr("export_csv", lang),
-                 tr("resting_values_title", lang))
+                 tr("resting_values_title", lang), tr("vent_indices_title", lang))
       session$sendCustomMessage("update_text", as.list(stats::setNames(texts, ids)))
     })
 
@@ -234,12 +237,12 @@ mod_results_server <- function(id, language, cpet_data, participant, settings,
 
     # -- Helpers ---------------------------------------------------------
 
-    fmt_z_line <- function(z_entry, lang) {
-      if (is.null(z_entry)) return(shiny::span(class = "text-muted small", "\u2014"))
+    fmt_z_line <- function(z_entry, lang, muted_class = "text-muted") {
+      if (is.null(z_entry)) return(shiny::span(class = paste(muted_class, "small"), "\u2014"))
       z <- z_entry$z
       pct <- z_entry$percentile
       if (!is.finite(z) || !is.finite(pct)) {
-        return(shiny::span(class = "text-muted small", "\u2014"))
+        return(shiny::span(class = paste(muted_class, "small"), "\u2014"))
       }
       sd_src <- z_entry$sd_source %||% NA_character_
       approx_note <- if (identical(sd_src, "estimated")) {
@@ -256,7 +259,7 @@ mod_results_server <- function(id, language, cpet_data, participant, settings,
         sprintf("p%.0f", pct)
       }
       shiny::tags$small(
-        class = "text-muted d-block",
+        class = paste(muted_class, "d-block"),
         sprintf("%s %.2f \u00b7 %s%s",
                 tr("z_score", lang), z, pct_txt, approx_note)
       )
@@ -279,8 +282,12 @@ mod_results_server <- function(id, language, cpet_data, participant, settings,
       a <- analysis()
       lang <- language()
       if (is.null(a)) {
-        return(shiny::div(class = "text-muted text-center py-4",
-                          tr("upload_prompt", lang)))
+        return(shiny::div(
+          class = "text-muted text-center py-4",
+          role = "status",
+          `aria-live` = "polite",
+          tr("upload_prompt", lang)
+        ))
       }
 
       peaks <- a@peaks
@@ -320,10 +327,10 @@ mod_results_server <- function(id, language, cpet_data, participant, settings,
           ),
           value = if (is.finite(vo2_kg)) sprintf("%.1f", vo2_kg) else "--",
           showcase = shiny::icon("heart-pulse"),
-          theme = "primary",
+          theme = bslib::value_box_theme(bg = "#1b4f72", fg = "#ffffff"),
           min_height = "150px",
           shiny::p(tr("unit_ml_kg_min", lang)),
-          fmt_z_line(zs$vo2_peak_z, lang)
+          fmt_z_line(zs$vo2_peak_z, lang, muted_class = "opacity-75")
         ),
         bslib::value_box(
           title = shiny::tagList(
@@ -458,6 +465,78 @@ mod_results_server <- function(id, language, cpet_data, participant, settings,
       )
     })
 
+    # -- Ventilatory efficiency & recovery indices ----------------------
+
+    output$ventilatory_indices_display <- shiny::renderUI({
+      a <- analysis()
+      lang <- language()
+      if (is.null(a) || is.null(a@ventilatory_indices)) return(NULL)
+      vi <- a@ventilatory_indices
+
+      fmt <- function(x, digits = 1) {
+        if (is.null(x) || !is.finite(x)) "--" else sprintf(paste0("%.", digits, "f"), x)
+      }
+
+      uln_badge <- NULL
+      if (!is.null(vi@ve_vco2_slope) && is.finite(vi@ve_vco2_slope) &&
+          !is.null(vi@ve_vco2_uln) && is.finite(vi@ve_vco2_uln)) {
+        above <- vi@ve_vco2_slope > vi@ve_vco2_uln
+        uln_badge <- shiny::span(
+          class = paste("status-inline", if (above) "text-warning" else "text-success"),
+          shiny::icon(if (above) "triangle-exclamation" else "circle-check"),
+          if (above) tr("above_uln", lang) else tr("within_uln", lang)
+        )
+      }
+
+      oues_sub <- if (!is.null(vi@oues_90) && is.finite(vi@oues_90)) {
+        sprintf("90%%: %.0f", vi@oues_90)
+      } else ""
+
+      cells <- list(
+        shiny::div(
+          class = "stat-cell",
+          shiny::div(class = "stat-label", tr("oues_short", lang)),
+          shiny::div(class = "stat-value", fmt(vi@oues, 0)),
+          shiny::div(class = "stat-unit", oues_sub)
+        ),
+        shiny::div(
+          class = "stat-cell",
+          shiny::div(class = "stat-label", tr("ve_vco2_slope_short", lang)),
+          shiny::div(class = "stat-value", fmt(vi@ve_vco2_slope, 1)),
+          shiny::div(class = "stat-unit", uln_badge %||% "")
+        ),
+        shiny::div(
+          class = "stat-cell",
+          shiny::div(class = "stat-label", tr("ve_vco2_nadir_short", lang)),
+          shiny::div(class = "stat-value", fmt(vi@ve_vco2_nadir, 1)),
+          shiny::div(class = "stat-unit", if (!is.null(vi@ve_vco2_uln) && is.finite(vi@ve_vco2_uln)) {
+            sprintf("%s %.1f", tr("uln_short", lang), vi@ve_vco2_uln)
+          } else "")
+        )
+      )
+
+      if (!is.null(vi@hrr1_bpm) && is.finite(vi@hrr1_bpm)) {
+        cells <- c(cells, list(
+          shiny::div(
+            class = "stat-cell",
+            shiny::div(class = "stat-label", tr("hrr1_short", lang)),
+            shiny::div(class = "stat-value", fmt(vi@hrr1_bpm, 0)),
+            shiny::div(class = "stat-unit", tr("unit_bpm", lang))
+          )
+        ))
+      }
+
+      shiny::tagList(
+        shiny::tags$hr(class = "section-divider"),
+        shiny::h6(shiny::span(id = ns("vent_indices_title"),
+                              tr("vent_indices_title", lang))),
+        shiny::div(
+          class = "stat-strip stat-strip--indices",
+          cells
+        )
+      )
+    })
+
     # -- Secondary right-column slot (rendered inside mod_plots_ui) ------
     output$secondary_right <- shiny::renderUI({
       a <- analysis()
@@ -472,8 +551,8 @@ mod_results_server <- function(id, language, cpet_data, participant, settings,
           ),
           bslib::card_body(
             shiny::uiOutput(ns("norms_info")),
-            shiny::plotOutput(ns("zscore_strip_plot"), height = "200px"),
-            shiny::plotOutput(ns("vo2_power_slope_plot"), height = "240px")
+            shiny::plotOutput(ns("zscore_strip_plot"), height = "220px"),
+            shiny::plotOutput(ns("vo2_power_slope_plot"), height = "280px")
           )
         ),
         shiny::uiOutput(ns("estimates_accordion")),
@@ -485,10 +564,8 @@ mod_results_server <- function(id, language, cpet_data, participant, settings,
             DT::dataTableOutput(ns("stage_table")),
             shiny::downloadButton(
               ns("download_data"),
-              label = shiny::tagList(
-                shiny::icon("file-csv"),
-                shiny::span(id = ns("export_label"), tr("export_csv", lang))
-              ),
+              label = shiny::span(id = ns("export_label"), tr("export_csv", lang)),
+              icon = shiny::icon("file-csv"),
               class = "btn-outline-secondary btn-sm mt-2"
             )
           )
@@ -816,41 +893,49 @@ mod_results_server <- function(id, language, cpet_data, participant, settings,
         has_signal(a@data@breaths, "speed_kmh") ||
         (!is.null(a@peaks) && !is.null(a@peaks@speed_peak))
 
+      rer_col <- tr("col_rer", lang)
       df <- if (is_treadmill && "speed_kmh" %in% names(a@stage_summary)) {
         a@stage_summary |>
           dplyr::select(
-            Stage = dplyr::any_of("stage"),
-            Speed = dplyr::any_of("speed_kmh"),
-            VO2 = dplyr::any_of("vo2_ml"),
-            HR = dplyr::any_of("hr_bpm"),
-            VE = dplyr::any_of("ve_l"),
-            RER = dplyr::any_of("rer")
+            dplyr::any_of(c("stage", "speed_kmh", "vo2_ml", "hr_bpm", "ve_l", "rer"))
           )
       } else {
         a@stage_summary |>
           dplyr::select(
-            Stage = dplyr::any_of("stage"),
-            Power = dplyr::any_of("power_w"),
-            VO2 = dplyr::any_of("vo2_ml"),
-            HR = dplyr::any_of("hr_bpm"),
-            VE = dplyr::any_of("ve_l"),
-            RER = dplyr::any_of("rer")
+            dplyr::any_of(c("stage", "power_w", "vo2_ml", "hr_bpm", "ve_l", "rer"))
           )
       }
+
+      col_map <- c(
+        stage = tr("stage", lang),
+        speed_kmh = tr("speed", lang),
+        power_w = tr("power", lang),
+        vo2_ml = tr("col_vo2", lang),
+        hr_bpm = tr("col_hr", lang),
+        ve_l = tr("col_ve", lang),
+        rer = rer_col
+      )
+      names(df) <- unname(col_map[names(df)])
 
       df <- df |>
         dplyr::mutate(dplyr::across(dplyr::where(is.numeric), ~ round(.x, 1)))
 
       dt <- DT::datatable(
         df,
-        options = list(pageLength = 10, scrollY = "200px", dom = "t", ordering = FALSE),
+        options = list(
+          pageLength = 10,
+          scrollY = "200px",
+          scrollX = TRUE,
+          dom = "t",
+          ordering = FALSE
+        ),
         rownames = FALSE,
         class = "compact stripe"
       )
 
-      if ("RER" %in% names(df)) {
+      if (rer_col %in% names(df)) {
         dt <- dt |>
-          DT::formatStyle("RER",
+          DT::formatStyle(rer_col,
             backgroundColor = DT::styleInterval(1.10, c("transparent", "#fff3cd"))
           )
       }
@@ -888,7 +973,7 @@ mod_results_server <- function(id, language, cpet_data, participant, settings,
           shiny::checkboxInput(ns("save_longitudinal"),
                                tr("save_longitudinal", lang), value = FALSE),
           if (has_prior) {
-            shiny::plotOutput(ns("longitudinal_plot"), height = "240px")
+            shiny::plotOutput(ns("longitudinal_plot"), height = "280px")
           } else {
             shiny::div(class = "text-muted small", tr("no_prior_tests", lang))
           }

@@ -154,8 +154,8 @@ calculate_stage_averages <- function(breaths, window_seconds = 30, protocol_conf
 #' Falls back to `geom_vline` at a legacy single value when only
 #' `thresholds@vt1_vo2` / `vt2_vo2` are present (and x_unit is `"vo2"`).
 #' @keywords internal
-vt_band_layers <- function(analysis, thresholds = NULL, x_unit = "vo2") {
-  pal <- palette_cardiometr()
+vt_band_layers <- function(analysis, thresholds = NULL, x_unit = "vo2", dark = FALSE) {
+  col <- cpet_clinical_colors(dark)
   layers <- list()
   if (x_unit != "vo2") return(layers)
 
@@ -166,25 +166,25 @@ vt_band_layers <- function(analysis, thresholds = NULL, x_unit = "vo2") {
     if (is.numeric(rng) && length(rng) == 2 && all(is.finite(rng))) {
       list(ggplot2::annotate("rect", xmin = rng[1], xmax = rng[2],
                              ymin = -Inf, ymax = Inf,
-                             fill = color, alpha = 0.15))
+                             fill = color, alpha = 0.12))
     } else NULL
   }
-  add_line <- function(val, color) {
+  add_line <- function(val, color, linetype = "dashed") {
     if (is.numeric(val) && length(val) == 1 && is.finite(val)) {
       list(ggplot2::geom_vline(xintercept = val, color = color,
-                               linetype = "dashed", linewidth = 0.6))
+                               linetype = linetype, linewidth = 0.65))
     } else NULL
   }
 
-  b1 <- add_band(vt1_r, pal[["bluish_green"]])
-  b2 <- add_band(vt2_r, pal[["vermillion"]])
+  b1 <- add_band(vt1_r, col$vt1)
+  b2 <- add_band(vt2_r, col$vt2)
   if (is.null(b1) && !is.null(thresholds)) {
     v1 <- tryCatch(thresholds@vt1_vo2, error = function(e) NULL)
-    b1 <- add_line(v1, pal[["bluish_green"]])
+    b1 <- add_line(v1, col$vt1, linetype = "dashed")
   }
   if (is.null(b2) && !is.null(thresholds)) {
     v2 <- tryCatch(thresholds@vt2_vo2, error = function(e) NULL)
-    b2 <- add_line(v2, pal[["vermillion"]])
+    b2 <- add_line(v2, col$vt2, linetype = "dotdash")
   }
   c(b1, b2)
 }
@@ -240,6 +240,14 @@ resolve_plot_data <- function(x, prefer_stage_summary = FALSE) {
 #'   auto-detection from data columns (default NULL)
 #' @param dark Logical; use the dark `theme_cardiometr_dark()` theme
 #'   (default FALSE).
+#' @param include_phases Logical; when `TRUE`, include pre-exercise rest/warmup
+#'   and post-exercise recovery segments on Panel 9 (`VE vs Time`) with vertical
+#'   exercise start/end markers (default `FALSE`).
+#' @param mvv Optional maximal voluntary ventilation in L/min; when provided,
+#'   draws an 85 percent MVV reference line on Panel 9 (`VE vs Time`).
+#' @param show_rf_isolines Logical; when `TRUE` and tidal volume (`vt_l`) is
+#'   present, draws reference lines corresponding to breathing frequencies of
+#'   20 and 50 breaths/min at median exercise tidal volume on Panel 9.
 #'
 #' @return A ggplot2 patchwork object with 9 panels
 #'
@@ -258,7 +266,10 @@ plot_cpet_panel <- function(x,
                             averaging_window = 30,
                             expected_efficiency = 0.20,
                             modality = NULL,
-                            dark = FALSE) {
+                            dark = FALSE,
+                            include_phases = FALSE,
+                            mvv = NULL,
+                            show_rf_isolines = FALSE) {
   if (!requireNamespace("patchwork", quietly = TRUE)) {
     cli::cli_abort(c(
       "The {.pkg patchwork} package is required for the 9-panel plot",
@@ -285,7 +296,9 @@ plot_cpet_panel <- function(x,
                                    by = "time_s")
     }
   }
+  breaths_all <- breaths
   breaths <- filter_exercise_data(breaths)
+  ex_bounds <- if (nrow(breaths) > 0L) range(breaths$time_s, na.rm = TRUE) else c(NA_real_, NA_real_)
   weight_kg <- data@participant@weight_kg
 
   # Auto-detect modality if not specified
@@ -348,77 +361,76 @@ plot_cpet_panel <- function(x,
     }
   }
 
-  # Common theme - cardiometR palette, tuned to panel size
-  theme_cpet <- theme_cardiometr(base_size = 9, dark = dark) +
+  # Common clinical publication theme - unified semantic colors
+  col <- cpet_clinical_colors(dark)
+  theme_cpet <- theme_cardiometr(base_size = 9, dark = dark, style = "publication") +
     ggplot2::theme(
       axis.title = ggplot2::element_text(size = 8, face = "bold"),
       axis.text = ggplot2::element_text(size = 7),
       plot.title = ggplot2::element_text(size = 9, face = "bold", hjust = 0.5),
       legend.text = ggplot2::element_text(size = 7),
       legend.key.size = ggplot2::unit(0.4, "lines"),
-      plot.margin = ggplot2::margin(5, 5, 5, 5)
+      legend.margin = ggplot2::margin(0, 0, 0, 0),
+      plot.margin = ggplot2::margin(4, 6, 4, 4)
     )
-  pal <- palette_cardiometr()
 
   # Resolve CpetAnalysis for VT band overlays (may be NULL when x is CpetData)
   analysis_for_bands <- if (inherits(x, "CpetAnalysis") ||
                             grepl("CpetAnalysis$", class(x)[1])) x else NULL
   vt_bands_vo2 <- if (!is.null(analysis_for_bands)) {
-    vt_band_layers(analysis_for_bands, thresholds, x_unit = "vo2")
+    vt_band_layers(analysis_for_bands, thresholds, x_unit = "vo2", dark = dark)
   } else list()
 
   # Panel 1: O2 Pulse vs Power - KEY RELATIONSHIP (stroke volume response)
   if ("power_w" %in% names(stage_avg) && !all(is.na(stage_avg$power_w)) &&
       any(stage_avg$power_w > 0, na.rm = TRUE) &&
       "hr_bpm" %in% names(stage_avg) && !all(is.na(stage_avg$hr_bpm))) {
-    # Filter to exercise phase (power > 0)
     stage_ex <- stage_avg |>
       dplyr::filter(power_w > 0) |>
       dplyr::mutate(o2_pulse = vo2_ml / hr_bpm)
     p1 <- ggplot2::ggplot(stage_ex, ggplot2::aes(x = power_w, y = o2_pulse)) +
-      ggplot2::geom_point(size = 2.5, alpha = 0.9, color = "#2E86AB") +
-      ggplot2::geom_line(color = "#2E86AB", linewidth = 0.8, alpha = 0.6) +
+      ggplot2::geom_line(color = col$vo2, linewidth = 0.7, alpha = 0.55) +
+      geom_cpet_points(color = col$vo2, fill = col$pt_fill, size = 2.0, stroke = 0.7) +
       ggplot2::labs(
         title = if (language == "fr") "Pouls O\u2082 vs Puissance" else "O\u2082 Pulse vs Power",
         x = if (language == "fr") "Puissance (W)" else "Power (W)",
-        y = if (language == "fr") "V\u0307O\u2082/FC (mL/batt)" else "V\u0307O\u2082/HR (mL/beat)"
+        y = gas_label("o2_pulse", language = language)
       ) +
       theme_cpet
   } else if ("hr_bpm" %in% names(stage_avg) && !all(is.na(stage_avg$hr_bpm))) {
     stage_o2p <- stage_avg |>
       dplyr::mutate(o2_pulse = vo2_ml / hr_bpm)
     p1 <- ggplot2::ggplot(stage_o2p, ggplot2::aes(x = time_plot, y = o2_pulse)) +
-      ggplot2::geom_point(size = 2.5, alpha = 0.9, color = "#2E86AB") +
-      ggplot2::geom_line(color = "#2E86AB", linewidth = 0.8, alpha = 0.6) +
+      ggplot2::geom_line(color = col$vo2, linewidth = 0.7, alpha = 0.55) +
+      geom_cpet_points(color = col$vo2, fill = col$pt_fill, size = 2.0, stroke = 0.7) +
       ggplot2::labs(
         title = if (language == "fr") "Pouls O\u2082" else "O\u2082 Pulse",
         x = time_label,
-        y = if (language == "fr") "V\u0307O\u2082/FC (mL/batt)" else "V\u0307O\u2082/HR (mL/beat)"
+        y = gas_label("o2_pulse", language = language)
       ) +
       theme_cpet
   } else {
     p1 <- ggplot2::ggplot() +
-      ggplot2::annotate("text", x = 0.5, y = 0.5,
+      ggplot2::annotate("text", x = 0.5, y = 0.5, color = col$muted,
                         label = if (language == "fr") "Donn\u00e9es non disponibles" else "Data not available") +
       ggplot2::theme_void()
   }
 
-  # Panel 2: VO2 vs Power - LINEAR RELATIONSHIP
+  # Panel 2: VO2 vs Power - AEROBIC EFFICIENCY RELATIONSHIP
   if ("power_w" %in% names(stage_avg) && !all(is.na(stage_avg$power_w)) &&
       any(stage_avg$power_w > 0, na.rm = TRUE)) {
     stage_ex <- stage_avg |> dplyr::filter(power_w > 0)
     p2 <- ggplot2::ggplot(stage_ex, ggplot2::aes(x = power_w, y = vo2_ml)) +
-      ggplot2::geom_point(size = 2.5, alpha = 0.9, color = "#E94F37") +
-      ggplot2::geom_smooth(method = "lm", se = TRUE, color = "#E94F37",
-                           fill = "#E94F37", alpha = 0.2, linewidth = 1) +
+      ggplot2::geom_line(color = col$vo2, linewidth = 0.7, alpha = 0.55) +
+      geom_cpet_points(color = col$vo2, fill = col$pt_fill, size = 2.0, stroke = 0.7) +
+      ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0.05, 0.16))) +
       ggplot2::labs(
         title = if (language == "fr") "V\u0307O\u2082 vs Puissance" else "V\u0307O\u2082 vs Power",
         x = if (language == "fr") "Puissance (W)" else "Power (W)",
-        y = "V\u0307O\u2082 (mL/min)"
+        y = gas_label("vo2", language = language)
       ) +
       theme_cpet
 
-    # Overlay expected VO2 line
     if (!is.null(expected_efficiency) && modality == "cycling") {
       power_seq <- seq(min(stage_ex$power_w, na.rm = TRUE),
                        max(stage_ex$power_w, na.rm = TRUE),
@@ -431,13 +443,13 @@ plot_cpet_panel <- function(x,
       p2 <- p2 +
         ggplot2::geom_line(data = expected_df,
                            ggplot2::aes(x = power_w, y = vo2_expected),
-                           linetype = "dashed", color = "gray50", linewidth = 0.8,
+                           linetype = "dashed", color = col$ref_line, linewidth = 0.7,
                            inherit.aes = FALSE) +
         ggplot2::annotate("text",
                           x = max(expected_df$power_w),
                           y = max(expected_df$vo2_expected),
                           label = expected_label,
-                          hjust = 1.1, vjust = -0.5, size = 2.5, color = "gray50")
+                          hjust = 1.05, vjust = 1.3, size = 2.4, color = col$muted)
     } else if (!is.null(expected_efficiency) && modality == "treadmill" &&
                "speed_kmh" %in% names(stage_avg)) {
       stage_ex_speed <- stage_ex |> dplyr::filter(!is.na(speed_kmh))
@@ -449,107 +461,94 @@ plot_cpet_panel <- function(x,
           speed_kmh = speed_seq,
           vo2_expected = calculate_expected_vo2_treadmill(speed_seq, weight_kg)
         )
-        # Map speed to power axis using the stage data relationship
         speed_power_fit <- stats::lm(power_w ~ speed_kmh, data = stage_ex_speed)
         expected_df$power_w <- stats::predict(speed_power_fit, newdata = expected_df)
         expected_label <- if (language == "fr") "Attendu" else "Expected"
         p2 <- p2 +
           ggplot2::geom_line(data = expected_df,
                              ggplot2::aes(x = power_w, y = vo2_expected),
-                             linetype = "dashed", color = "gray50", linewidth = 0.8,
+                             linetype = "dashed", color = col$ref_line, linewidth = 0.7,
                              inherit.aes = FALSE) +
           ggplot2::annotate("text",
                             x = max(expected_df$power_w),
                             y = max(expected_df$vo2_expected),
                             label = expected_label,
-                            hjust = 1.1, vjust = -0.5, size = 2.5, color = "gray50")
+                            hjust = 1.05, vjust = 1.3, size = 2.4, color = col$muted)
       }
     }
 
     if (!is.null(peak_point) && length(peak_point$power_w) > 0 &&
         !anyNA(peak_point$power_w)) {
       p2 <- p2 +
-        ggplot2::annotate(
-          "point",
-          x = peak_point$power_w,
-          y = peak_point$vo2_peak,
-          color = "#C0392B",
-          size = 3
-        ) +
-        ggplot2::annotate(
-          "text",
-          x = peak_point$power_w,
-          y = peak_point$vo2_peak,
-          label = if (language == "fr") "V\u0307O\u2082 pic" else "V\u0307O\u2082 peak",
-          hjust = -0.1,
-          vjust = -0.8,
-          size = 3,
-          color = "#C0392B"
-        )
+        ggplot2::annotate("point", x = peak_point$power_w, y = peak_point$vo2_peak,
+                          color = col$vt2, size = 2.6) +
+        ggplot2::annotate("text", x = peak_point$power_w, y = peak_point$vo2_peak,
+                          label = if (language == "fr") "VO2 pic" else "VO2 peak",
+                          hjust = 1.05, vjust = -0.5, size = 2.6, fontface = "bold",
+                          color = col$vt2)
     }
   } else {
     p2 <- ggplot2::ggplot(stage_avg, ggplot2::aes(x = time_plot, y = vo2_ml)) +
-      ggplot2::geom_point(size = 2.5, alpha = 0.9, color = "#E94F37") +
-      ggplot2::geom_line(color = "#E94F37", linewidth = 0.8, alpha = 0.6) +
+      ggplot2::geom_line(color = col$vo2, linewidth = 0.7, alpha = 0.55) +
+      geom_cpet_points(color = col$vo2, fill = col$pt_fill, size = 2.0, stroke = 0.7) +
+      ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0.05, 0.16))) +
       ggplot2::labs(
-        title = if (language == "fr") "V\u0307O\u2082" else "V\u0307O\u2082",
+        title = "V\u0307O\u2082",
         x = time_label,
-        y = "V\u0307O\u2082 (mL/min)"
+        y = gas_label("vo2", language = language)
       ) +
       theme_cpet
     if (!is.null(peak_point) && length(peak_point$time_plot) > 0 &&
         !anyNA(peak_point$time_plot)) {
       p2 <- p2 +
-        ggplot2::annotate(
-          "point",
-          x = peak_point$time_plot,
-          y = peak_point$vo2_peak,
-          color = "#C0392B",
-          size = 3
-        ) +
-        ggplot2::annotate(
-          "text",
-          x = peak_point$time_plot,
-          y = peak_point$vo2_peak,
-          label = if (language == "fr") "V\u0307O\u2082 pic" else "V\u0307O\u2082 peak",
-          hjust = -0.1,
-          vjust = -0.8,
-          size = 3,
-          color = "#C0392B"
-        )
+        ggplot2::annotate("point", x = peak_point$time_plot, y = peak_point$vo2_peak,
+                          color = col$vt2, size = 2.6) +
+        ggplot2::annotate("text", x = peak_point$time_plot, y = peak_point$vo2_peak,
+                          label = if (language == "fr") "VO2 pic" else "VO2 peak",
+                          hjust = 1.05, vjust = -0.5, size = 2.6, fontface = "bold",
+                          color = col$vt2)
     }
   }
 
-  # Panel 3: VE vs VCO2 - LINEAR RELATIONSHIP (VE/VCO2 slope)
+  # Panel 3: VE vs VCO2 - VENTILATORY EFFICIENCY SLOPE
   p3 <- ggplot2::ggplot(stage_avg, ggplot2::aes(x = vco2_ml, y = ve_l)) +
-    ggplot2::geom_point(size = 2.5, alpha = 0.9, color = "#1B998B") +
-    ggplot2::geom_smooth(method = "lm", se = TRUE, color = "#1B998B",
-                         fill = "#1B998B", alpha = 0.2, linewidth = 1) +
+    ggplot2::geom_smooth(method = "lm", formula = y ~ x, se = FALSE,
+                         color = col$ve, linewidth = 0.75, alpha = 0.85) +
+    geom_cpet_points(color = col$ve, fill = col$pt_fill, size = 2.0, stroke = 0.7) +
     ggplot2::labs(
       title = "V\u0307E vs V\u0307CO\u2082",
-      x = "V\u0307CO\u2082 (mL/min)",
-      y = "VE (L/min)"
+      x = gas_label("vco2", language = language),
+      y = gas_label("ve", language = language)
     ) +
     theme_cpet
 
-  # Panel 4: V-Slope (VCO2 vs VO2) - KEY FOR THRESHOLD DETECTION
+  # Panel 4: V-Slope (VCO2 vs VO2) - Equal 1:1 clinical scaling, no global LM cloud
+  v_vals <- c(stage_avg$vo2_ml, stage_avg$vco2_ml)
+  v_vals <- v_vals[is.finite(v_vals)]
+  v_lim <- if (length(v_vals) > 0L) {
+    vr <- range(v_vals)
+    pad <- max(diff(vr) * 0.05, 100)
+    c(max(0, vr[1L] - pad), vr[2L] + pad)
+  } else NULL
+
   p4 <- ggplot2::ggplot(stage_avg, ggplot2::aes(x = vo2_ml, y = vco2_ml)) +
-    ggplot2::geom_point(size = 2.5, alpha = 0.9, color = "#6B4C9A") +
     ggplot2::geom_abline(slope = 1, intercept = 0, linetype = "dashed",
-                         color = "gray50", linewidth = 0.8) +
-    ggplot2::geom_smooth(method = "lm", se = TRUE, color = "#6B4C9A",
-                         fill = "#6B4C9A", alpha = 0.2, linewidth = 1) +
+                         color = col$ref_line, linewidth = 0.6) +
+    geom_cpet_points(color = col$vo2, fill = col$pt_fill, size = 2.0, stroke = 0.7) +
     ggplot2::labs(
       title = "V-Slope",
-      x = "V\u0307O\u2082 (mL/min)",
-      y = "V\u0307CO\u2082 (mL/min)"
+      x = gas_label("vo2", language = language),
+      y = gas_label("vco2", language = language)
     ) +
     theme_cpet
+  if (!is.null(v_lim)) {
+    p4 <- p4 + ggplot2::coord_fixed(ratio = 1, xlim = v_lim, ylim = v_lim)
+  }
 
   # Overlay VT bands on V-slope (panel 4, x = VO2)
   if (length(vt_bands_vo2) > 0) p4 <- Reduce(`+`, vt_bands_vo2, init = p4)
 
-  # Panel 5: VE/VO2 and VE/VCO2 vs VO2 (Ventilatory Equivalents)
+  # Panel 5: VE/VO2 and VE/VCO2 vs VO2 (color + shape redundant encoding)
   stage_ve <- stage_avg |>
     dplyr::mutate(
       ve_vo2 = ve_l * 1000 / vo2_ml,
@@ -568,18 +567,28 @@ plot_cpet_panel <- function(x,
                         labels = c("VE/VO2", "VE/VCO2"))
     )
 
-  p5 <- ggplot2::ggplot(stage_ve_long, ggplot2::aes(x = vo2_ml, y = value, color = variable)) +
-    ggplot2::geom_point(size = 2.5, alpha = 0.9) +
-    ggplot2::geom_line(linewidth = 0.8, alpha = 0.6) +
+  p5 <- ggplot2::ggplot(
+      stage_ve_long,
+      ggplot2::aes(x = vo2_ml, y = value, color = variable, shape = variable)
+    ) +
+    ggplot2::geom_line(linewidth = 0.65, alpha = 0.55) +
+    ggplot2::geom_point(size = 2.0, alpha = 0.95) +
     ggplot2::scale_color_manual(
-      values = c("VE/VO2" = "#2E86AB", "VE/VCO2" = "#E94F37"),
-      labels = c("V\u0307E/V\u0307O\u2082", "V\u0307E/V\u0307CO\u2082")
+      values = c("VE/VO2" = col$vo2, "VE/VCO2" = col$vco2),
+      labels = c("V\u0307E/V\u0307O\u2082", "V\u0307E/V\u0307CO\u2082"),
+      name = NULL
+    ) +
+    ggplot2::scale_shape_manual(
+      values = c("VE/VO2" = 16, "VE/VCO2" = 17),
+      labels = c("V\u0307E/V\u0307O\u2082", "V\u0307E/V\u0307CO\u2082"),
+      name = NULL
     ) +
     ggplot2::labs(
       title = if (language == "fr") "\u00c9quivalents ventilatoires" else "Ventilatory Equivalents",
-      x = "V\u0307O\u2082 (mL/min)",
+      x = gas_label("vo2", language = language),
       y = NULL,
-      color = NULL
+      color = NULL,
+      shape = NULL
     ) +
     theme_cpet +
     ggplot2::theme(legend.position = "bottom")
@@ -587,22 +596,25 @@ plot_cpet_panel <- function(x,
   # Overlay VT bands on ventilatory equivalents (panel 5, x = VO2)
   if (length(vt_bands_vo2) > 0) p5 <- Reduce(`+`, vt_bands_vo2, init = p5)
 
-  # Panel 6: RER vs VO2
+  # Panel 6: RER vs VO2 (reference lines at RER = 1.00 and maximal 1.10)
   p6 <- ggplot2::ggplot(stage_avg, ggplot2::aes(x = vo2_ml, y = rer)) +
-    ggplot2::geom_point(size = 2.5, alpha = 0.9, color = "#F77F00") +
-    ggplot2::geom_line(color = "#F77F00", linewidth = 0.8, alpha = 0.6) +
-    ggplot2::geom_hline(yintercept = 1.0, linetype = "dashed", color = "gray50", linewidth = 0.8) +
+    ggplot2::geom_hline(yintercept = 1.0, linetype = "dashed", color = col$ref_line, linewidth = 0.6) +
+    ggplot2::geom_hline(yintercept = 1.10, linetype = "dotted", color = col$ref_line, linewidth = 0.5) +
+    ggplot2::geom_line(color = col$rer, linewidth = 0.65, alpha = 0.55) +
+    geom_cpet_points(color = col$rer, fill = col$pt_fill, size = 2.0, stroke = 0.7) +
+    ggplot2::annotate("text", x = max(stage_avg$vo2_ml, na.rm = TRUE), y = 1.10,
+                      label = "1.10", hjust = 1, vjust = -0.35, size = 2.2, color = col$muted) +
     ggplot2::labs(
-      title = "RER vs V\u0307O\u2082",
-      x = "V\u0307O\u2082 (mL/min)",
-      y = "RER"
+      title = if (language == "fr") "QR vs V\u0307O\u2082" else "RER vs V\u0307O\u2082",
+      x = gas_label("vo2", language = language),
+      y = gas_label("rer", language = language)
     ) +
     theme_cpet
 
   # Overlay VT bands on RER vs VO2 (panel 6, x = VO2)
   if (length(vt_bands_vo2) > 0) p6 <- Reduce(`+`, vt_bands_vo2, init = p6)
 
-  # Panel 7: PETO2 and PETCO2 vs VO2 (if available)
+  # Panel 7: PETO2 and PETCO2 vs VO2 (color + shape redundant encoding)
   if ("peto2_mmhg" %in% names(stage_avg) && "petco2_mmhg" %in% names(stage_avg) &&
       !all(is.na(stage_avg$peto2_mmhg))) {
     stage_pet <- stage_avg |>
@@ -617,39 +629,48 @@ plot_cpet_panel <- function(x,
                           labels = c("PETO2", "PETCO2"))
       )
 
-    p7 <- ggplot2::ggplot(stage_pet, ggplot2::aes(x = vo2_ml, y = value, color = variable)) +
-      ggplot2::geom_point(size = 2.5, alpha = 0.9) +
-      ggplot2::geom_line(linewidth = 0.8, alpha = 0.6) +
+    p7 <- ggplot2::ggplot(
+        stage_pet,
+        ggplot2::aes(x = vo2_ml, y = value, color = variable, shape = variable)
+      ) +
+      ggplot2::geom_line(linewidth = 0.65, alpha = 0.55) +
+      ggplot2::geom_point(size = 2.0, alpha = 0.95) +
       ggplot2::scale_color_manual(
-        values = c("PETO2" = "#2E86AB", "PETCO2" = "#E94F37"),
-        labels = c("P\u2091\u209cO\u2082", "P\u2091\u209cCO\u2082")
+        values = c("PETO2" = col$vo2, "PETCO2" = col$vco2),
+        labels = c("P\u2091\u209cO\u2082", "P\u2091\u209cCO\u2082"),
+        name = NULL
+      ) +
+      ggplot2::scale_shape_manual(
+        values = c("PETO2" = 16, "PETCO2" = 17),
+        labels = c("P\u2091\u209cO\u2082", "P\u2091\u209cCO\u2082"),
+        name = NULL
       ) +
       ggplot2::labs(
-        title = if (language == "fr") "P\u2091\u209cO\u2082/P\u2091\u209cCO\u2082" else "P\u2091\u209cO\u2082/P\u2091\u209cCO\u2082",
-        x = "V\u0307O\u2082 (mL/min)",
+        title = "P\u2091\u209cO\u2082 / P\u2091\u209cCO\u2082",
+        x = gas_label("vo2", language = language),
         y = "mmHg",
-        color = NULL
+        color = NULL,
+        shape = NULL
       ) +
       theme_cpet +
       ggplot2::theme(legend.position = "bottom")
   } else {
-    # Alternative: O2 Pulse vs VO2
     if ("hr_bpm" %in% names(stage_avg) && !all(is.na(stage_avg$hr_bpm))) {
       stage_o2p <- stage_avg |>
         dplyr::mutate(o2_pulse = vo2_ml / hr_bpm)
 
       p7 <- ggplot2::ggplot(stage_o2p, ggplot2::aes(x = vo2_ml, y = o2_pulse)) +
-        ggplot2::geom_point(size = 2.5, alpha = 0.9, color = "#6B4C9A") +
-        ggplot2::geom_line(color = "#6B4C9A", linewidth = 0.8, alpha = 0.6) +
+        ggplot2::geom_line(color = col$vo2, linewidth = 0.7, alpha = 0.55) +
+        geom_cpet_points(color = col$vo2, fill = col$pt_fill, size = 2.0, stroke = 0.7) +
         ggplot2::labs(
           title = if (language == "fr") "Pouls O\u2082" else "O\u2082 Pulse",
-          x = "V\u0307O\u2082 (mL/min)",
-          y = "V\u0307O\u2082/HR (mL/beat)"
+          x = gas_label("vo2", language = language),
+          y = gas_label("o2_pulse", language = language)
         ) +
         theme_cpet
     } else {
       p7 <- ggplot2::ggplot() +
-        ggplot2::annotate("text", x = 0.5, y = 0.5,
+        ggplot2::annotate("text", x = 0.5, y = 0.5, color = col$muted,
                           label = if (language == "fr") "Donn\u00e9es non disponibles" else "Data not available") +
         ggplot2::theme_void()
     }
@@ -658,92 +679,109 @@ plot_cpet_panel <- function(x,
   # Overlay VT bands on panel 7 when its x-axis is VO2 (both variants use VO2)
   if (length(vt_bands_vo2) > 0) p7 <- Reduce(`+`, vt_bands_vo2, init = p7)
 
-  # Panel 8: HR vs Power - SHOWS CARDIOVASCULAR RESPONSE
+  # Panel 8: HR vs Power - CARDIOVASCULAR RESPONSE
   if ("hr_bpm" %in% names(stage_avg) && !all(is.na(stage_avg$hr_bpm)) &&
       "power_w" %in% names(stage_avg) && any(stage_avg$power_w > 0, na.rm = TRUE)) {
     stage_ex <- stage_avg |> dplyr::filter(power_w > 0)
 
     p8 <- ggplot2::ggplot(stage_ex, ggplot2::aes(x = power_w, y = hr_bpm)) +
-      ggplot2::geom_point(size = 2.5, alpha = 0.9, color = "#1B998B") +
-      ggplot2::geom_smooth(method = "lm", se = TRUE, color = "#1B998B",
-                           fill = "#1B998B", alpha = 0.2, linewidth = 1) +
+      ggplot2::geom_line(color = col$hr, linewidth = 0.7, alpha = 0.55) +
+      geom_cpet_points(color = col$hr, fill = col$pt_fill, size = 2.0, stroke = 0.7) +
+      ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0.05, 0.16))) +
       ggplot2::labs(
         title = if (language == "fr") "FC vs Puissance" else "HR vs Power",
         x = if (language == "fr") "Puissance (W)" else "Power (W)",
-        y = if (language == "fr") "FC (bpm)" else "HR (bpm)"
+        y = gas_label("hr", language = language)
       ) +
       theme_cpet
     if (!is.null(peak_point) && length(peak_point$power_w) > 0 &&
         !anyNA(peak_point$power_w) && length(peak_point$hr_peak) > 0 &&
         !anyNA(peak_point$hr_peak)) {
       p8 <- p8 +
-        ggplot2::annotate(
-          "point",
-          x = peak_point$power_w,
-          y = peak_point$hr_peak,
-          color = "#0F766E",
-          size = 3
-        ) +
-        ggplot2::annotate(
-          "text",
-          x = peak_point$power_w,
-          y = peak_point$hr_peak,
-          label = if (language == "fr") "FC max" else "HRpeak",
-          hjust = -0.1,
-          vjust = -0.8,
-          size = 3,
-          color = "#0F766E"
-        )
+        ggplot2::annotate("point", x = peak_point$power_w, y = peak_point$hr_peak,
+                          color = col$hr, size = 2.6) +
+        ggplot2::annotate("text", x = peak_point$power_w, y = peak_point$hr_peak,
+                          label = if (language == "fr") "FC pic" else "HR peak",
+                          hjust = 1.05, vjust = -0.5, size = 2.6, fontface = "bold",
+                          color = col$hr)
     }
   } else if ("hr_bpm" %in% names(stage_avg) && !all(is.na(stage_avg$hr_bpm))) {
     p8 <- ggplot2::ggplot(stage_avg, ggplot2::aes(x = time_plot, y = hr_bpm)) +
-      ggplot2::geom_point(size = 2.5, alpha = 0.9, color = "#1B998B") +
-      ggplot2::geom_line(color = "#1B998B", linewidth = 0.8, alpha = 0.6) +
+      ggplot2::geom_line(color = col$hr, linewidth = 0.7, alpha = 0.55) +
+      geom_cpet_points(color = col$hr, fill = col$pt_fill, size = 2.0, stroke = 0.7) +
+      ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0.05, 0.16))) +
       ggplot2::labs(
         title = if (language == "fr") "Fr\u00e9quence cardiaque" else "Heart Rate",
         x = time_label,
-        y = if (language == "fr") "FC (bpm)" else "HR (bpm)"
+        y = gas_label("hr", language = language)
       ) +
       theme_cpet
     if (!is.null(peak_point) && length(peak_point$hr_peak) > 0 &&
         !anyNA(peak_point$hr_peak) && length(peak_point$time_plot) > 0 &&
         !anyNA(peak_point$time_plot)) {
       p8 <- p8 +
-        ggplot2::annotate(
-          "point",
-          x = peak_point$time_plot,
-          y = peak_point$hr_peak,
-          color = "#0F766E",
-          size = 3
-        ) +
-        ggplot2::annotate(
-          "text",
-          x = peak_point$time_plot,
-          y = peak_point$hr_peak,
-          label = if (language == "fr") "FC max" else "HRpeak",
-          hjust = -0.1,
-          vjust = -0.8,
-          size = 3,
-          color = "#0F766E"
-        )
+        ggplot2::annotate("point", x = peak_point$time_plot, y = peak_point$hr_peak,
+                          color = col$hr, size = 2.6) +
+        ggplot2::annotate("text", x = peak_point$time_plot, y = peak_point$hr_peak,
+                          label = if (language == "fr") "FC pic" else "HR peak",
+                          hjust = 1.05, vjust = -0.5, size = 2.6, fontface = "bold",
+                          color = col$hr)
     }
   } else {
     p8 <- ggplot2::ggplot() +
-      ggplot2::annotate("text", x = 0.5, y = 0.5,
+      ggplot2::annotate("text", x = 0.5, y = 0.5, color = col$muted,
                         label = if (language == "fr") "Donn\u00e9es non disponibles" else "Data not available") +
       ggplot2::theme_void()
   }
 
-  # Panel 9: VE vs Time - SHOWS VENTILATORY RESPONSE PATTERN
-  p9 <- ggplot2::ggplot(stage_avg, ggplot2::aes(x = time_plot, y = ve_l)) +
-    ggplot2::geom_point(size = 2.5, alpha = 0.9, color = "#6B4C9A") +
-    ggplot2::geom_line(color = "#6B4C9A", linewidth = 0.8, alpha = 0.6) +
+  # Panel 9: VE vs Time - VENTILATORY RESPONSE PATTERN
+  ve_df <- if (isTRUE(include_phases) && nrow(breaths_all) > 0L) {
+    breaths_all |>
+      dplyr::mutate(
+        time_plot = if (time_axis == "minutes") .data$time_s / 60 else .data$time_s
+      )
+  } else {
+    stage_avg
+  }
+
+  p9 <- ggplot2::ggplot(ve_df, ggplot2::aes(x = time_plot, y = ve_l)) +
+    ggplot2::geom_line(color = col$ve, linewidth = 0.7, alpha = 0.55) +
+    geom_cpet_points(color = col$ve, fill = col$pt_fill,
+                     size = if (isTRUE(include_phases)) 1.3 else 2.0,
+                     stroke = if (isTRUE(include_phases)) 0.5 else 0.7) +
     ggplot2::labs(
       title = if (language == "fr") "Ventilation vs Temps" else "Ventilation vs Time",
       x = time_label,
-      y = "VE (L/min)"
+      y = gas_label("ve", language = language)
     ) +
     theme_cpet
+
+  if (isTRUE(include_phases) && all(is.finite(ex_bounds))) {
+    b_plot <- if (time_axis == "minutes") ex_bounds / 60 else ex_bounds
+    p9 <- p9 +
+      ggplot2::geom_vline(xintercept = b_plot[1L], linetype = "dashed", color = col$ref_line, linewidth = 0.5) +
+      ggplot2::geom_vline(xintercept = b_plot[2L], linetype = "dashed", color = col$ref_line, linewidth = 0.5)
+  }
+  if (!is.null(mvv) && is.finite(mvv) && mvv > 0) {
+    mvv_85 <- 0.85 * mvv
+    p9 <- p9 +
+      ggplot2::geom_hline(yintercept = mvv_85, linetype = "dashed", color = col$vt2, linewidth = 0.6) +
+      ggplot2::annotate("text", x = min(ve_df$time_plot, na.rm = TRUE), y = mvv_85,
+                        label = if (language == "fr") "85% VMM" else "85% MVV",
+                        hjust = 0, vjust = -0.4, size = 2.4, color = col$vt2)
+  }
+  if (isTRUE(show_rf_isolines) && "vt_l" %in% names(breaths) && any(is.finite(breaths$vt_l))) {
+    med_vt <- stats::median(breaths$vt_l[is.finite(breaths$vt_l) & breaths$vt_l > 0])
+    if (is.finite(med_vt) && med_vt > 0) {
+      for (rf_val in c(20, 50)) {
+        y_rf <- rf_val * med_vt
+        p9 <- p9 +
+          ggplot2::geom_hline(yintercept = y_rf, linetype = "dotted", color = col$ref_line, linewidth = 0.45) +
+          ggplot2::annotate("text", x = max(ve_df$time_plot, na.rm = TRUE), y = y_rf,
+                            label = paste0("Rf=", rf_val), hjust = 1, vjust = -0.3, size = 2.3, color = col$muted)
+      }
+    }
+  }
 
 
   # Combine using patchwork::wrap_plots
@@ -755,8 +793,6 @@ plot_cpet_panel <- function(x,
     nrow = 3
   )
 
-  bg_fill <- if (isTRUE(dark)) "#212529" else "white"
-  title_col <- if (isTRUE(dark)) "#E5E7EB" else "#1f2d3d"
   combined +
     patchwork::plot_annotation(
       title = sprintf("%s - %s",
@@ -764,9 +800,9 @@ plot_cpet_panel <- function(x,
                       as.character(data@metadata@test_date)),
       theme = ggplot2::theme(
         plot.title = ggplot2::element_text(size = 11, face = "bold",
-                                           hjust = 0.5, color = title_col),
-        plot.background = ggplot2::element_rect(fill = bg_fill, color = NA),
-        panel.background = ggplot2::element_rect(fill = bg_fill, color = NA)
+                                           hjust = 0.5, color = col$fg),
+        plot.background = ggplot2::element_rect(fill = col$bg, color = NA),
+        panel.background = ggplot2::element_rect(fill = col$bg, color = NA)
       )
     )
 }
@@ -782,6 +818,7 @@ plot_cpet_panel <- function(x,
 #' @param thresholds Optional Thresholds object
 #' @param show_identity Show identity line (slope = 1)
 #' @param language Language for labels
+#' @param dark Logical; apply dark theme (default `FALSE`)
 #'
 #' @return A ggplot2 object
 #'
@@ -796,48 +833,62 @@ plot_cpet_panel <- function(x,
 plot_v_slope <- function(x,
                          thresholds = NULL,
                          show_identity = TRUE,
-                         language = "en") {
+                         language = "en",
+                         dark = FALSE) {
   plot_data <- resolve_plot_data(x, prefer_stage_summary = TRUE)
   breaths <- filter_exercise_data(plot_data$data)
   if (is.null(thresholds)) thresholds <- plot_data$thresholds
 
-  point_size <- if (plot_data$using_stage_summary) 2.4 else 1.5
-  point_alpha <- if (plot_data$using_stage_summary) 0.9 else 0.6
+  col <- cpet_clinical_colors(dark)
+  point_size <- if (plot_data$using_stage_summary) 2.5 else 1.5
+  point_alpha <- if (plot_data$using_stage_summary) 0.9 else 0.65
+
+  v_vals <- c(breaths$vo2_ml, breaths$vco2_ml)
+  v_vals <- v_vals[is.finite(v_vals)]
+  v_lim <- if (length(v_vals) > 0L) {
+    vr <- range(v_vals)
+    pad <- max(diff(vr) * 0.05, 100)
+    c(max(0, vr[1L] - pad), vr[2L] + pad)
+  } else NULL
 
   p <- ggplot2::ggplot(breaths, ggplot2::aes(x = vo2_ml, y = vco2_ml)) +
-    ggplot2::geom_point(size = point_size, alpha = point_alpha, color = "#2E86AB") +
+    ggplot2::geom_point(size = point_size, alpha = point_alpha, color = col$vo2) +
     ggplot2::labs(
-      title = if (language == "fr") "V-Slope (V\u0307CO\u2082 vs V\u0307O\u2082)" else "V-Slope (V\u0307CO\u2082 vs V\u0307O\u2082)",
-      x = "V\u0307O\u2082 (mL/min)",
-      y = "V\u0307CO\u2082 (mL/min)"
+      title = if (language == "fr") "V-Slope (VCO\u2082 vs VO\u2082)" else "V-Slope (VCO\u2082 vs VO\u2082)",
+      x = "VO\u2082 (mL/min)",
+      y = "VCO\u2082 (mL/min)"
     ) +
-    ggplot2::theme_minimal() +
-    ggplot2::theme(
-      plot.title = ggplot2::element_text(size = 14, face = "bold"),
-      axis.title = ggplot2::element_text(size = 11)
-    )
+    theme_cardiometr(base_size = 11, dark = dark, style = "publication")
+
+  if (!is.null(v_lim)) {
+    p <- p + ggplot2::coord_fixed(ratio = 1, xlim = v_lim, ylim = v_lim)
+  }
 
   if (show_identity) {
     p <- p + ggplot2::geom_abline(
       slope = 1, intercept = 0,
-      linetype = "dashed", color = "gray50"
+      linetype = "dashed", color = col$ref_line, linewidth = 0.6
     )
   }
 
-  # Add threshold markers if provided
+  y_top <- if (!is.null(v_lim)) v_lim[2L] - 0.03 * diff(v_lim) else max(breaths$vco2_ml, na.rm = TRUE)
+
   if (!is.null(thresholds) && length(thresholds@vt1_vo2) > 0 && !is.na(thresholds@vt1_vo2)) {
-    vt1_vco2 <- breaths$vco2_ml[which.min(abs(breaths$vo2_ml - thresholds@vt1_vo2))]
     p <- p +
-      ggplot2::geom_vline(xintercept = thresholds@vt1_vo2, color = "#E94F37", linetype = "dashed") +
-      ggplot2::annotate("text", x = thresholds@vt1_vo2, y = max(breaths$vco2_ml, na.rm = TRUE),
-                        label = "VT1", color = "#E94F37", hjust = -0.2, fontface = "bold")
+      ggplot2::geom_vline(xintercept = thresholds@vt1_vo2, color = col$vt1,
+                          linetype = "dashed", linewidth = 0.7) +
+      ggplot2::annotate("text", x = thresholds@vt1_vo2, y = y_top,
+                        label = tr("vt1_short", language), color = col$vt1,
+                        hjust = 1.15, vjust = 1, fontface = "bold", size = 3.5)
   }
 
   if (!is.null(thresholds) && length(thresholds@vt2_vo2) > 0 && !is.na(thresholds@vt2_vo2)) {
     p <- p +
-      ggplot2::geom_vline(xintercept = thresholds@vt2_vo2, color = "#F77F00", linetype = "dashed") +
-      ggplot2::annotate("text", x = thresholds@vt2_vo2, y = max(breaths$vco2_ml, na.rm = TRUE),
-                        label = "VT2", color = "#F77F00", hjust = -0.2, fontface = "bold")
+      ggplot2::geom_vline(xintercept = thresholds@vt2_vo2, color = col$vt2,
+                          linetype = "dotdash", linewidth = 0.7) +
+      ggplot2::annotate("text", x = thresholds@vt2_vo2, y = y_top,
+                        label = tr("vt2_short", language), color = col$vt2,
+                        hjust = -0.15, vjust = 1, fontface = "bold", size = 3.5)
   }
 
   p
@@ -853,6 +904,7 @@ plot_v_slope <- function(x,
 #' @param x_axis X-axis variable: "time" or "vo2"
 #' @param thresholds Optional Thresholds object
 #' @param language Language for labels
+#' @param dark Logical; apply dark theme (default `FALSE`)
 #'
 #' @return A ggplot2 object
 #'
@@ -866,15 +918,16 @@ plot_v_slope <- function(x,
 plot_ventilatory_equivalents <- function(x,
                                           x_axis = "time",
                                           thresholds = NULL,
-                                          language = "en") {
+                                          language = "en",
+                                          dark = FALSE) {
   plot_data <- resolve_plot_data(x, prefer_stage_summary = TRUE)
   breaths <- filter_exercise_data(plot_data$data)
   if (is.null(thresholds)) thresholds <- plot_data$thresholds
 
-  point_size <- if (plot_data$using_stage_summary) 2.4 else 1.2
-  point_alpha <- if (plot_data$using_stage_summary) 0.9 else 0.6
+  col <- cpet_clinical_colors(dark)
+  point_size <- if (plot_data$using_stage_summary) 2.5 else 1.3
+  point_alpha <- if (plot_data$using_stage_summary) 0.95 else 0.65
 
-  # Calculate ventilatory equivalents
   breaths <- breaths |>
     dplyr::mutate(
       ve_vo2 = ve_l * 1000 / vo2_ml,
@@ -882,7 +935,6 @@ plot_ventilatory_equivalents <- function(x,
       time_min = time_s / 60
     )
 
-  # Prepare long format for plotting
   breaths_long <- breaths |>
     tidyr::pivot_longer(
       cols = c(ve_vo2, ve_vco2),
@@ -895,37 +947,50 @@ plot_ventilatory_equivalents <- function(x,
                         labels = c("VE/VO2", "VE/VCO2"))
     )
 
-  # Set x-axis
   if (x_axis == "vo2") {
     x_var <- "vo2_ml"
-    x_label <- "V\u0307O\u2082 (mL/min)"
+    x_label <- "VO\u2082 (mL/min)"
   } else {
     x_var <- "time_min"
     x_label <- if (language == "fr") "Temps (min)" else "Time (min)"
   }
 
-  p <- ggplot2::ggplot(breaths_long, ggplot2::aes(x = .data[[x_var]], y = value, color = variable)) +
-    ggplot2::geom_point(size = point_size, alpha = point_alpha) +
+  p <- ggplot2::ggplot(
+      breaths_long,
+      ggplot2::aes(x = .data[[x_var]], y = value, color = variable, shape = variable)
+    ) +
+    ggplot2::geom_point(size = point_size, alpha = point_alpha)
+  if (isTRUE(plot_data$using_stage_summary)) {
+    p <- p + ggplot2::geom_line(linewidth = 0.7, alpha = 0.55)
+  }
+  p <- p +
     ggplot2::scale_color_manual(
-      values = c("VE/VO2" = "#2E86AB", "VE/VCO2" = "#E94F37"),
+      values = c("VE/VO2" = col$vo2, "VE/VCO2" = col$vco2),
       name = NULL,
-      labels = c("V\u0307E/V\u0307O\u2082", "V\u0307E/V\u0307CO\u2082")
+      labels = c("VE/VO\u2082", "VE/VCO\u2082")
+    ) +
+    ggplot2::scale_shape_manual(
+      values = c("VE/VO2" = 16, "VE/VCO2" = 17),
+      name = NULL,
+      labels = c("VE/VO\u2082", "VE/VCO\u2082")
     ) +
     ggplot2::labs(
       title = if (language == "fr") "\u00c9quivalents ventilatoires" else "Ventilatory Equivalents",
       x = x_label,
-      y = if (language == "fr") "\u00c9quivalent ventilatoire" else "Ventilatory Equivalent"
+      y = if (language == "fr") "\u00c9quivalent ventilatoire" else "Ventilatory Equivalent",
+      color = NULL,
+      shape = NULL
     ) +
-    ggplot2::theme_minimal() +
-    ggplot2::theme(
-      plot.title = ggplot2::element_text(size = 14, face = "bold"),
-      legend.position = "bottom"
-    )
+    theme_cardiometr(base_size = 11, dark = dark, style = "publication")
 
-  # Add threshold markers if provided
-  if (!is.null(thresholds) && length(thresholds@vt1_vo2) > 0 && !is.na(thresholds@vt1_vo2)) {
-    if (x_axis == "vo2") {
-      p <- p + ggplot2::geom_vline(xintercept = thresholds@vt1_vo2, color = "gray40", linetype = "dashed")
+  if (!is.null(thresholds) && x_axis == "vo2") {
+    if (length(thresholds@vt1_vo2) > 0 && !is.na(thresholds@vt1_vo2)) {
+      p <- p + ggplot2::geom_vline(xintercept = thresholds@vt1_vo2,
+                                   color = col$vt1, linetype = "dashed", linewidth = 0.65)
+    }
+    if (length(thresholds@vt2_vo2) > 0 && !is.na(thresholds@vt2_vo2)) {
+      p <- p + ggplot2::geom_vline(xintercept = thresholds@vt2_vo2,
+                                   color = col$vt2, linetype = "dotdash", linewidth = 0.65)
     }
   }
 
@@ -943,6 +1008,7 @@ plot_ventilatory_equivalents <- function(x,
 #' @param smooth Apply LOESS smoothing
 #' @param normalize Normalize to body weight (show mL/kg/min for VO2)
 #' @param language Language for labels
+#' @param dark Logical; apply dark theme (default `FALSE`)
 #'
 #' @return A ggplot2 object
 #'
@@ -957,7 +1023,8 @@ plot_gas_exchange <- function(x,
                                variables = c("vo2", "vco2", "rer"),
                                smooth = FALSE,
                                normalize = FALSE,
-                               language = "en") {
+                               language = "en",
+                               dark = FALSE) {
   plot_source <- resolve_plot_data(x, prefer_stage_summary = TRUE)
   breaths <- filter_exercise_data(plot_source$data)
   weight_kg <- plot_source$participant@weight_kg
@@ -998,32 +1065,54 @@ plot_gas_exchange <- function(x,
       variable = factor(variable, levels = toupper(variables))
     )
 
-  # Color palette
+  # Semantic color palette and descriptive facet labels
+  col <- cpet_clinical_colors(dark)
   colors <- c(
-    "VO2" = "#2E86AB",
-    "VCO2" = "#E94F37",
-    "RER" = "#F77F00",
-    "VE" = "#1B998B"
+    "VO2" = col$vo2,
+    "VCO2" = col$vco2,
+    "RER" = col$rer,
+    "VE" = col$ve
+  )
+  facet_labels <- c(
+    "VO2" = if (normalize) "VO\u2082 (mL/kg/min)" else "VO\u2082 (mL/min)",
+    "VCO2" = "VCO\u2082 (mL/min)",
+    "RER" = if (language == "fr") "QR (VCO\u2082/VO\u2082)" else "RER (VCO\u2082/VO\u2082)",
+    "VE" = "VE (L/min)"
   )
 
-  point_size <- if (plot_source$using_stage_summary) 2.2 else 1
-  point_alpha <- if (plot_source$using_stage_summary) 0.9 else 0.5
+  point_size <- if (plot_source$using_stage_summary) 2.3 else 1.1
+  point_alpha <- if (plot_source$using_stage_summary) 0.95 else 0.55
 
-  p <- ggplot2::ggplot(plot_long, ggplot2::aes(x = time_min, y = value, color = variable)) +
-    ggplot2::geom_point(size = point_size, alpha = point_alpha) +
+  p <- ggplot2::ggplot(plot_long, ggplot2::aes(x = time_min, y = value, color = variable))
+  if ("RER" %in% toupper(vars_present)) {
+    rer_ref <- data.frame(
+      variable = factor("RER", levels = levels(plot_long$variable)),
+      yintercept = 1.0
+    )
+    p <- p + ggplot2::geom_hline(
+      data = rer_ref,
+      ggplot2::aes(yintercept = yintercept),
+      linetype = "dashed", color = col$ref_line, linewidth = 0.5, inherit.aes = FALSE
+    )
+  }
+  p <- p +
+    ggplot2::geom_point(size = point_size, alpha = point_alpha)
+  if (isTRUE(plot_source$using_stage_summary)) {
+    p <- p + ggplot2::geom_line(linewidth = 0.7, alpha = 0.55)
+  }
+  p <- p +
     ggplot2::scale_color_manual(values = colors, name = NULL) +
-    ggplot2::facet_wrap(~ variable, scales = "free_y", ncol = 1) +
+    ggplot2::facet_wrap(
+      ~ variable, scales = "free_y", ncol = 1,
+      labeller = ggplot2::as_labeller(facet_labels)
+    ) +
     ggplot2::labs(
       title = if (language == "fr") "\u00c9changes gazeux" else "Gas Exchange",
       x = if (language == "fr") "Temps (min)" else "Time (min)",
       y = NULL
     ) +
-    ggplot2::theme_minimal() +
-    ggplot2::theme(
-      plot.title = ggplot2::element_text(size = 14, face = "bold"),
-      strip.text = ggplot2::element_text(face = "bold"),
-      legend.position = "none"
-    )
+    theme_cardiometr(base_size = 11, dark = dark, style = "publication") +
+    ggplot2::theme(legend.position = "none")
 
   if (smooth) {
     p <- p + ggplot2::geom_smooth(method = "loess", se = FALSE, linewidth = 1)
@@ -1042,6 +1131,7 @@ plot_gas_exchange <- function(x,
 #' @param x_axis X-axis variable: "time" or "vo2"
 #' @param show_zones Show training zones based on peak HR
 #' @param language Language for labels
+#' @param dark Logical; apply dark theme (default `FALSE`)
 #'
 #' @return A ggplot2 object
 #'
@@ -1055,7 +1145,8 @@ plot_gas_exchange <- function(x,
 plot_heart_rate <- function(x,
                             x_axis = "time",
                             show_zones = FALSE,
-                            language = "en") {
+                            language = "en",
+                            dark = FALSE) {
   plot_data <- resolve_plot_data(x, prefer_stage_summary = TRUE)
   breaths <- filter_exercise_data(plot_data$data)
   age <- plot_data$participant@age
@@ -1070,40 +1161,43 @@ plot_heart_rate <- function(x,
   # Set x-axis
   if (x_axis == "vo2") {
     x_var <- "vo2_ml"
-    x_label <- "V\u0307O\u2082 (mL/min)"
+    x_label <- "VO\u2082 (mL/min)"
   } else {
     x_var <- "time_min"
     x_label <- if (language == "fr") "Temps (min)" else "Time (min)"
   }
 
-  point_size <- if (plot_data$using_stage_summary) 2.4 else 1.2
-  point_alpha <- if (plot_data$using_stage_summary) 0.9 else 0.6
+  col <- cpet_clinical_colors(dark)
+  point_size <- if (plot_data$using_stage_summary) 2.5 else 1.3
+  point_alpha <- if (plot_data$using_stage_summary) 0.95 else 0.65
 
   p <- ggplot2::ggplot(breaths, ggplot2::aes(x = .data[[x_var]], y = hr_bpm)) +
-    ggplot2::geom_point(size = point_size, alpha = point_alpha, color = "#E94F37") +
+    ggplot2::geom_point(size = point_size, alpha = point_alpha, color = col$hr)
+  if (isTRUE(plot_data$using_stage_summary)) {
+    p <- p + ggplot2::geom_line(color = col$hr, linewidth = 0.7, alpha = 0.55)
+  }
+  p <- p +
     ggplot2::labs(
       title = if (language == "fr") "Fr\u00e9quence cardiaque" else "Heart Rate",
       x = x_label,
-      y = "HR (bpm)"
+      y = if (language == "fr") "FC (bpm)" else "HR (bpm)"
     ) +
-    ggplot2::theme_minimal() +
-    ggplot2::theme(
-      plot.title = ggplot2::element_text(size = 14, face = "bold")
-    )
+    theme_cardiometr(base_size = 11, dark = dark, style = "publication")
 
   if (show_zones) {
-    # Age-predicted max HR
     hr_max <- 220 - age
     peak_hr <- max(breaths$hr_bpm, na.rm = TRUE)
-
-    # Use actual peak if higher than predicted
     hr_ref <- max(hr_max, peak_hr)
-
-    # Zone thresholds (% of max)
-    zone_breaks <- c(0.5, 0.6, 0.7, 0.8, 0.9, 1.0) * hr_ref
+    pct_seq <- c(0.5, 0.6, 0.7, 0.8, 0.9, 1.0)
+    zone_breaks <- pct_seq * hr_ref
+    x_right <- max(breaths[[x_var]], na.rm = TRUE)
 
     p <- p +
-      ggplot2::geom_hline(yintercept = zone_breaks, linetype = "dotted", color = "gray60", alpha = 0.7)
+      ggplot2::geom_hline(yintercept = zone_breaks, linetype = "dotted",
+                          color = col$ref_line, alpha = 0.7) +
+      ggplot2::annotate("text", x = x_right, y = zone_breaks,
+                        label = sprintf("%d%%", round(pct_seq * 100)),
+                        hjust = 1, vjust = -0.3, size = 2.8, color = col$muted)
   }
 
   p
@@ -1122,6 +1216,7 @@ plot_heart_rate <- function(x,
 #' @param expected_efficiency Gross mechanical efficiency for expected VO2 line
 #'   (default 0.20). Set to NULL to hide expected line.
 #' @param language Language for labels
+#' @param dark Logical; apply dark theme (default `FALSE`)
 #'
 #' @return A ggplot2 object
 #'
@@ -1135,7 +1230,8 @@ plot_heart_rate <- function(x,
 plot_power <- function(x,
                        show_vo2 = TRUE,
                        expected_efficiency = 0.20,
-                       language = "en") {
+                       language = "en",
+                       dark = FALSE) {
   plot_data <- resolve_plot_data(x, prefer_stage_summary = TRUE)
   breaths <- filter_exercise_data(plot_data$data)
   weight_kg <- plot_data$participant@weight_kg
@@ -1147,16 +1243,11 @@ plot_power <- function(x,
   breaths <- breaths |>
     dplyr::mutate(time_min = time_s / 60)
 
-  point_size_primary <- if (plot_data$using_stage_summary) 2.4 else 1.2
-  point_alpha_primary <- if (plot_data$using_stage_summary) 0.9 else 0.6
-  point_size_secondary <- if (plot_data$using_stage_summary) 2.1 else 1
-  point_alpha_secondary <- if (plot_data$using_stage_summary) 0.7 else 0.4
+  col <- cpet_clinical_colors(dark)
+  point_size_primary <- if (plot_data$using_stage_summary) 2.5 else 1.3
+  point_alpha_primary <- if (plot_data$using_stage_summary) 0.95 else 0.65
 
   if (show_vo2) {
-    # VO2 vs Power scatter with cycling-economy iso-lines. Each line is
-    # VO2 = slope . P + 7 . body_mass, parameterised by an iso-slope in
-    # mL O2 per watt (cycling economy). The 8-12 mL/W range spans typical
-    # trained-to-recreational cyclists (lower slope = higher efficiency).
     power_range <- range(breaths$power_w, na.rm = TRUE)
     resting <- 7 * (weight_kg %||% 75)
     slopes <- c(8, 9, 10, 11, 12)
@@ -1165,56 +1256,61 @@ plot_power <- function(x,
       tibble::tibble(
         power_w = pw_grid,
         vo2_ml  = s * pw_grid + resting,
-        slope   = s
+        slope   = s,
+        is_std  = (s == 10)
       )
-    }) |>
-      dplyr::mutate(slope = factor(slope, levels = slopes,
-                                   labels = paste0(slopes, " mL/W")))
+    })
+    iso_ends <- iso_df |>
+      dplyr::filter(power_w == max(power_w)) |>
+      dplyr::mutate(slope_lbl = paste0(slope, " mL/W"))
 
-    p <- ggplot2::ggplot(
-        breaths |> dplyr::filter(!is.na(power_w), power_w >= 0),
-        ggplot2::aes(x = power_w, y = vo2_ml)
+    ex_pw <- breaths |> dplyr::filter(!is.na(power_w), power_w >= 0)
+    p <- ggplot2::ggplot(ex_pw, ggplot2::aes(x = power_w, y = vo2_ml)) +
+      ggplot2::geom_line(
+        data = iso_df |> dplyr::filter(!is_std),
+        ggplot2::aes(x = power_w, y = vo2_ml, group = slope),
+        color = col$ref_line, linetype = "dotted",
+        linewidth = 0.55, alpha = 0.65, inherit.aes = FALSE
       ) +
       ggplot2::geom_line(
-        data = iso_df,
-        ggplot2::aes(x = power_w, y = vo2_ml, color = slope, group = slope),
-        linewidth = 0.8, alpha = 0.9, inherit.aes = FALSE
+        data = iso_df |> dplyr::filter(is_std),
+        ggplot2::aes(x = power_w, y = vo2_ml, group = slope),
+        color = col$ref_line, linetype = "dashed",
+        linewidth = 0.75, alpha = 0.9, inherit.aes = FALSE
       ) +
+      ggplot2::geom_text(
+        data = iso_ends,
+        ggplot2::aes(x = power_w, y = vo2_ml, label = slope_lbl),
+        hjust = -0.1, size = 2.8, color = col$muted, inherit.aes = FALSE
+      ) +
+      ggplot2::geom_line(color = col$vo2, linewidth = 0.75, alpha = 0.6) +
       ggplot2::geom_point(
         size = point_size_primary,
         alpha = point_alpha_primary,
-        color = "#2E86AB"
+        color = col$vo2
       ) +
-      ggplot2::scale_color_viridis_d(
-        option = "plasma", end = 0.85, direction = -1,
-        name = if (language == "fr") "\u00c9conomie" else "Economy"
-      ) +
+      ggplot2::scale_x_continuous(expand = ggplot2::expansion(mult = c(0.04, 0.16))) +
       ggplot2::labs(
-        title = if (language == "fr") "V\u0307O\u2082 vs Puissance" else "V\u0307O\u2082 vs Power",
+        title = if (language == "fr") "VO\u2082 vs Puissance" else "VO\u2082 vs Power",
         x = if (language == "fr") "Puissance (W)" else "Power (W)",
-        y = "V\u0307O\u2082 (mL/min)"
+        y = "VO\u2082 (mL/min)"
       ) +
-      ggplot2::theme_minimal() +
-      ggplot2::theme(
-        plot.title = ggplot2::element_text(size = 14, face = "bold"),
-        legend.position = "right"
-      )
+      theme_cardiometr(base_size = 11, dark = dark, style = "publication") +
+      ggplot2::theme(legend.position = "none")
   } else {
     p <- ggplot2::ggplot(breaths, ggplot2::aes(x = time_min, y = power_w)) +
+      ggplot2::geom_line(color = col$ve, linewidth = 0.7, alpha = 0.55) +
       ggplot2::geom_point(
         size = point_size_primary,
         alpha = point_alpha_primary,
-        color = "#1B998B"
+        color = col$ve
       ) +
       ggplot2::labs(
         title = if (language == "fr") "Puissance" else "Power",
         x = if (language == "fr") "Temps (min)" else "Time (min)",
-        y = "Power (W)"
+        y = if (language == "fr") "Puissance (W)" else "Power (W)"
       ) +
-      ggplot2::theme_minimal() +
-      ggplot2::theme(
-        plot.title = ggplot2::element_text(size = 14, face = "bold")
-      )
+      theme_cardiometr(base_size = 11, dark = dark, style = "publication")
   }
 
   p
@@ -1237,6 +1333,7 @@ plot_power <- function(x,
 #' @param show_citation Logical; show citation below plot (default TRUE)
 #' @param prediction_source Prediction equation source: `"jones"` (default)
 #'   or `"prefaut"`.
+#' @param dark Logical; apply dark theme (default `FALSE`)
 #'
 #' @return A ggplot2 object with citation attributes for bibliography
 #'
@@ -1258,7 +1355,8 @@ plot_predicted_comparison <- function(x,
                                       level = "recreational",
                                       language = "en",
                                       show_citation = TRUE,
-                                      prediction_source = "jones") {
+                                      prediction_source = "jones",
+                                      dark = FALSE) {
 
   if (!inherits(x, "CpetAnalysis") && !grepl("CpetAnalysis$", class(x)[1])) {
     cli::cli_abort("x must be a CpetAnalysis object")
@@ -1347,6 +1445,8 @@ plot_predicted_comparison <- function(x,
       pct_label = paste0(pct_predicted, "%")
     )
 
+  col <- cpet_clinical_colors(dark)
+
   # Reshape for grouped bar chart
   if (!is.null(norms)) {
     plot_long <- plot_data |>
@@ -1368,12 +1468,12 @@ plot_predicted_comparison <- function(x,
       )
 
     fill_values <- c(
-      "Predicted\n(population)" = "#E0E0E0",
-      "Athlete\nnorm" = "#F77F00",
-      "Measured" = "#2E86AB",
-      "Pr\u00e9dit\n(population)" = "#E0E0E0",
-      "Norme\nathl\u00e8tes" = "#F77F00",
-      "Mesur\u00e9" = "#2E86AB"
+      "Predicted\n(population)" = col$predicted,
+      "Athlete\nnorm" = col$athlete_norm,
+      "Measured" = col$measured,
+      "Pr\u00e9dit\n(population)" = col$predicted,
+      "Norme\nathl\u00e8tes" = col$athlete_norm,
+      "Mesur\u00e9" = col$measured
     )
   } else {
     plot_long <- plot_data |>
@@ -1390,8 +1490,8 @@ plot_predicted_comparison <- function(x,
       )
 
     fill_values <- c(
-      "Predicted" = "#CCCCCC", "Measured" = "#2E86AB",
-      "Pr\u00e9dit" = "#CCCCCC", "Mesur\u00e9" = "#2E86AB"
+      "Predicted" = col$predicted, "Measured" = col$measured,
+      "Pr\u00e9dit" = col$predicted, "Mesur\u00e9" = col$measured
     )
   }
 
@@ -1471,27 +1571,46 @@ plot_predicted_comparison <- function(x,
   caption_parts <- c(caption_parts, paste0("Pred: ", predicted$citation_short))
   caption_text <- if (show_citation) paste(caption_parts, collapse = " | ") else NULL
 
+  # Direct numeric value annotations
+  pct_lookup <- plot_data |>
+    dplyr::select(parameter, pct_predicted)
+  plot_long <- plot_long |>
+    dplyr::left_join(pct_lookup, by = "parameter") |>
+    dplyr::mutate(
+      bar_label = dplyr::if_else(
+        grepl("Measured|Mesur", as.character(.data$type)) &
+          !is.na(.data$pct_predicted) &
+          grepl("VO", as.character(.data$parameter)),
+        sprintf("%.1f\n(%d%%)", .data$value, as.integer(.data$pct_predicted)),
+        sprintf("%.1f", .data$value)
+      )
+    )
+
+  subtitle_text <- paste(strwrap(subtitle_text, width = 46), collapse = "\n")
+
   # Create the plot
   p <- ggplot2::ggplot(plot_long, ggplot2::aes(x = type, y = value, fill = type)) +
-    ggplot2::geom_col(width = 0.7) +
+    ggplot2::geom_col(width = 0.56) +
+    ggplot2::geom_text(
+      ggplot2::aes(label = .data$bar_label),
+      vjust = -0.3, size = 3.1, fontface = "bold", color = col$fg
+    ) +
     ggplot2::facet_wrap(~ parameter, scales = "free", nrow = 1) +
     ggplot2::scale_fill_manual(values = fill_values, name = "") +
+    ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0, 0.22))) +
     ggplot2::labs(
-      title = if (language == "fr") "Valeurs Mesur\u00e9es vs R\u00e9f\u00e9rences" else "Measured vs Reference Values",
+      title = if (language == "fr") "Valeurs mesur\u00e9es vs r\u00e9f\u00e9rences" else "Measured vs Reference Values",
       subtitle = subtitle_text,
       x = "",
       y = if (language == "fr") "Valeur" else "Value",
       caption = caption_text
     ) +
-    ggplot2::theme_minimal(base_size = 11) +
+    theme_cardiometr(base_size = 11, dark = dark, style = "publication") +
     ggplot2::theme(
-      plot.title = ggplot2::element_text(size = 14, face = "bold", hjust = 0.5),
-      plot.subtitle = ggplot2::element_text(size = 9, hjust = 0.5, color = "gray40"),
-      plot.caption = ggplot2::element_text(size = 7, hjust = 0, color = "gray50", face = "italic"),
-      strip.text = ggplot2::element_text(size = 11, face = "bold"),
-      legend.position = "bottom",
-      panel.grid.major.x = ggplot2::element_blank(),
-      axis.text.x = ggplot2::element_text(size = 8)
+      legend.position = "none",
+      plot.subtitle = ggplot2::element_text(size = 9),
+      plot.caption = ggplot2::element_text(size = 8, hjust = 0, face = "italic"),
+      axis.text.x = ggplot2::element_text(size = 9)
     )
 
   # Store all citations as attributes for bibliography generation
@@ -1527,17 +1646,17 @@ plot_predicted_comparison <- function(x,
 #' }
 #' @export
 plot_vo2_power_slope <- function(analysis, language = "en", dark = FALSE) {
-  pal <- palette_cardiometr()
+  col <- cpet_clinical_colors(dark)
   placeholder <- function(msg = tr("insufficient_stratum_data", language)) {
     ggplot2::ggplot() +
       ggplot2::annotate("text", x = 0.5, y = 0.5, label = msg,
-                        color = "gray50", size = 4) +
-      ggplot2::scale_x_continuous(limits = c(0, 1)) +
-      ggplot2::scale_y_continuous(limits = c(0, 1)) +
+                        color = col$muted, size = 3.8) +
+      ggplot2::scale_x_continuous(limits = c(0, 1), breaks = NULL) +
+      ggplot2::scale_y_continuous(limits = c(0, 1), breaks = NULL) +
       ggplot2::labs(title = tr("vo2_power_slope_title", language),
                     x = NULL, y = NULL) +
-      theme_cardiometr(dark = dark) +
-      ggplot2::theme(axis.text = ggplot2::element_blank(),
+      theme_cardiometr(base_size = 11, dark = dark, style = "publication") +
+      ggplot2::theme(axis.line = ggplot2::element_blank(),
                      axis.ticks = ggplot2::element_blank())
   }
   breaths <- tryCatch(analysis@data@breaths, error = function(e) NULL)
@@ -1589,19 +1708,34 @@ plot_vo2_power_slope <- function(analysis, language = "en", dark = FALSE) {
 
   p <- ggplot2::ggplot()
   if (!is.null(df) && nrow(df) >= 2) {
+    mid_x <- mean(df$power_w, na.rm = TRUE)
+    mid_y <- mean(df$vo2_ml, na.rm = TRUE)
+    pw_rng <- range(df$power_w, na.rm = TRUE)
+    ref_df <- tibble::tibble(
+      power_w = pw_rng,
+      ref_y = mid_y + 10.0 * (pw_rng - mid_x)
+    )
     p <- p +
-      ggplot2::geom_point(data = df,
-                          ggplot2::aes(x = .data$power_w, y = .data$vo2_ml),
-                          color = pal[["patient"]], size = 2, alpha = 0.7) +
+      ggplot2::geom_line(data = ref_df,
+                         ggplot2::aes(x = .data$power_w, y = .data$ref_y),
+                         linetype = "dashed", color = col$ref_line,
+                         linewidth = 0.6, alpha = 0.85) +
+      ggplot2::annotate("text", x = max(ref_df$power_w), y = max(ref_df$ref_y),
+                        label = "10 mL/min/W", hjust = 1, vjust = -0.5,
+                        size = 2.8, color = col$muted) +
+      geom_cpet_points(data = df,
+                       ggplot2::aes(x = .data$power_w, y = .data$vo2_ml),
+                       color = col$vo2, fill = col$pt_fill, size = 2.0,
+                       stroke = 0.65, alpha = 0.8) +
       ggplot2::geom_smooth(data = df,
                            ggplot2::aes(x = .data$power_w, y = .data$vo2_ml),
                            method = "lm", formula = y ~ x, se = TRUE,
-                           color = pal[["patient"]], fill = pal[["patient"]],
-                           alpha = 0.2, linewidth = 0.9)
+                           color = col$vo2, fill = col$ref_band,
+                           alpha = 0.22, linewidth = 0.9)
   } else {
     p <- p + ggplot2::annotate("text", x = 0.5, y = 0.5,
                                label = tr("insufficient_stratum_data", language),
-                               color = "gray50")
+                               color = col$muted)
   }
 
   caption <- NULL
@@ -1619,10 +1753,10 @@ plot_vo2_power_slope <- function(analysis, language = "en", dark = FALSE) {
     ggplot2::labs(
       title = tr("vo2_power_slope_title", language),
       x = if (language == "fr") "Puissance (W)" else "Power (W)",
-      y = "V\u0307O\u2082 (mL/min)",
+      y = gas_label("vo2", language = language),
       caption = caption
     ) +
-    theme_cardiometr(dark = dark)
+    theme_cardiometr(base_size = 11, dark = dark, style = "publication")
 }
 
 
@@ -1650,9 +1784,8 @@ plot_zscore_strip <- function(analysis,
                               metrics = c("vo2_peak", "map_per_kg", "ppo"),
                               language = "en",
                               dark = FALSE) {
-  pal <- palette_cardiometr()
+  col <- cpet_clinical_colors(dark)
   zs <- tryCatch(analysis@z_scores, error = function(e) NULL)
-  # Early bail-out: no z-score data at all -> placeholder gg (never NULL)
   has_any_z <- is.list(zs) && length(zs) > 0 && any(vapply(zs, function(e) {
     z <- if (is.list(e)) e$z else e
     is.numeric(z) && length(z) >= 1 && is.finite(z[1])
@@ -1662,12 +1795,12 @@ plot_zscore_strip <- function(analysis,
       ggplot2::ggplot() +
         ggplot2::annotate("text", x = 0.5, y = 0.5,
                           label = tr("insufficient_stratum_data", language),
-                          color = "gray50", size = 4) +
-        ggplot2::scale_x_continuous(limits = c(0, 1)) +
-        ggplot2::scale_y_continuous(limits = c(0, 1)) +
+                          color = col$muted, size = 3.8) +
+        ggplot2::scale_x_continuous(limits = c(0, 1), breaks = NULL) +
+        ggplot2::scale_y_continuous(limits = c(0, 1), breaks = NULL) +
         ggplot2::labs(x = NULL, y = NULL) +
-        theme_cardiometr(dark = dark) +
-        ggplot2::theme(axis.text = ggplot2::element_blank(),
+        theme_cardiometr(base_size = 11, dark = dark, style = "publication") +
+        ggplot2::theme(axis.line = ggplot2::element_blank(),
                        axis.ticks = ggplot2::element_blank())
     )
   }
@@ -1676,7 +1809,7 @@ plot_zscore_strip <- function(analysis,
     switch(m,
       vo2_peak   = if (language == "fr") "VO2pic" else "VO2peak",
       map_per_kg = if (language == "fr") "PMA/kg" else "MAP/kg",
-      ppo        = if (language == "fr") "PPO" else "PPO",
+      ppo        = "PPO",
       m)
   }
 
@@ -1695,59 +1828,84 @@ plot_zscore_strip <- function(analysis,
   if (length(finite_z) > 0) {
     x_range <- range(c(x_range, finite_z), na.rm = TRUE)
   }
+  x_annot <- x_range[2] + 0.45
+  x_annot_end <- x_annot + 2.8
+  axis_breaks <- seq(floor(x_range[1]), ceiling(x_range[2]), by = 1)
 
   annot <- rows |>
     dplyr::mutate(
       label = dplyr::if_else(
         is.finite(.data$z),
-        sprintf("z = %+.2f  (%s %.0f)",
+        sprintf("z = %+.2f (%s %.0f)",
                 .data$z,
-                tr("percentile_label", language),
+                if (language == "fr") "p" else "pct",
                 percentile_from_z(.data$z)),
         tr("insufficient_stratum_data", language)
       )
     )
 
+  valid_rows <- dplyr::filter(rows, is.finite(.data$z))
+
   ggplot2::ggplot(rows, ggplot2::aes(x = .data$z, y = .data$metric)) +
     ggplot2::annotate("rect", xmin = -1, xmax = 1,
                       ymin = -Inf, ymax = Inf,
-                      fill = pal[["stratum_band"]], alpha = 0.25) +
+                      fill = col$ref_band, alpha = 0.18) +
     ggplot2::geom_vline(xintercept = c(-1.645, 1.645),
-                        color = pal[["stratum_band"]],
-                        linetype = "dashed", linewidth = 0.5) +
-    ggplot2::geom_vline(xintercept = 0, color = "gray60", linewidth = 0.3) +
-    ggplot2::geom_point(data = dplyr::filter(rows, is.finite(.data$z)),
-                        color = pal[["patient"]], size = 4) +
-    ggplot2::geom_text(data = annot,
-                       ggplot2::aes(x = max(x_range), label = .data$label),
-                       hjust = 1, vjust = -0.7, size = 3,
-                       color = ifelse(
-                         is.finite(annot$z),
-                         if (isTRUE(dark)) "#E5E7EB" else "black",
-                         "gray60")) +
-    ggplot2::scale_x_continuous(limits = x_range) +
+                        color = col$ref_line,
+                        linetype = "dashed", linewidth = 0.55) +
+    ggplot2::geom_vline(xintercept = 0, color = col$ref_line, linewidth = 0.45) +
+    ggplot2::geom_segment(
+      data = valid_rows,
+      ggplot2::aes(x = 0, xend = .data$z, y = .data$metric, yend = .data$metric),
+      color = col$vo2, linewidth = 1.0, alpha = 0.75
+    ) +
+    ggplot2::geom_point(
+      data = valid_rows,
+      shape = 21, size = 3.8, stroke = 1.0,
+      color = col$vo2, fill = col$pt_fill
+    ) +
+    ggplot2::geom_text(
+      data = annot,
+      ggplot2::aes(x = x_annot, label = .data$label),
+      hjust = 0, vjust = 0.5, size = 3.0,
+      color = ifelse(is.finite(annot$z), col$fg, col$muted)
+    ) +
+    ggplot2::scale_x_continuous(
+      limits = c(x_range[1], x_annot_end),
+      breaks = axis_breaks
+    ) +
     ggplot2::labs(
       x = tr("z_score_axis", language),
       y = NULL,
       title = NULL
     ) +
-    theme_cardiometr(dark = dark)
+    theme_cardiometr(base_size = 10, dark = dark, style = "publication") +
+    ggplot2::theme(axis.line.y = ggplot2::element_blank(),
+                   axis.ticks.y = ggplot2::element_blank())
 }
 
 
 #' Plot Longitudinal Delta Between Two CPET Tests
 #'
 #' @description
-#' Dumbbell comparator across VO2peak, MAP/kg and PPO for a current vs prior
-#' test. A typical-error band (+/-3 percent per Hopkins 2001) is shaded around
-#' the prior value; the current value is coloured as "beyond typical error"
-#' when the change exceeds the band, otherwise as "within noise". Returns
-#' `NULL` when `prior_analysis` is NULL.
+#' Dumbbell comparator across VO2peak, MAP/kg, PPO, and optionally ventilatory
+#' thresholds (VT1, VT2) for a current vs prior test. By default (`use_metric_cv
+#' = TRUE`), applies metric-specific minimal detectable change bands
+#' (`z * sqrt(2) * CV`: 2.5 percent for VO2peak, 1.7 percent for MAP/PPO,
+#' 6.8 percent for VT1, 5.7 percent for VT2); set `use_metric_cv = FALSE` for
+#' a uniform +/-3 percent band. Returns `NULL` when `prior_analysis` is NULL.
 #'
 #' @param current_analysis A CpetAnalysis S7 object (required).
 #' @param prior_analysis A CpetAnalysis S7 object, or NULL.
 #' @param language Language code.
 #' @param dark Logical; use the dark `theme_cardiometr_dark()` theme.
+#' @param metrics Character vector of metric keys to display.
+#' @param use_metric_cv Logical; use metric-specific CVs via
+#'   [compare_cpet_analyses()] (default `TRUE`).
+#' @param cv Optional named numeric vector of CV overrides.
+#' @param z Normal quantile multiplier for MDC band (default 1.96).
+#' @param include_thresholds Logical; append `vt1_vo2` and `vt2_vo2` to
+#'   `metrics` when `TRUE` (default `FALSE`).
 #' @return A ggplot2 object, or NULL when no prior test is supplied.
 #' @examples
 #' \dontrun{
@@ -1757,79 +1915,818 @@ plot_zscore_strip <- function(analysis,
 plot_longitudinal_delta <- function(current_analysis,
                                     prior_analysis,
                                     language = "en",
-                                    dark = FALSE) {
+                                    dark = FALSE,
+                                    metrics = c("vo2_peak", "map_per_kg", "ppo"),
+                                    use_metric_cv = TRUE,
+                                    cv = NULL,
+                                    z = 1.96,
+                                    include_thresholds = FALSE) {
   if (is.null(prior_analysis)) return(NULL)
-  pal <- palette_cardiometr()
+  col <- cpet_clinical_colors(dark)
 
-  get_metric <- function(a, key) {
-    tryCatch({
-      val <- switch(key,
-        vo2_peak   = a@peaks@vo2_kg_peak,
-        map_per_kg = a@map_per_kg,
-        ppo        = a@ppo_watts,
-        NA_real_)
-      if (is.numeric(val) && length(val) >= 1) as.numeric(val[1]) else NA_real_
-    }, error = function(e) NA_real_)
+  if (isTRUE(include_thresholds)) {
+    metrics <- unique(c(metrics, "vt1_vo2", "vt2_vo2"))
   }
 
   metric_label <- function(m) switch(m,
     vo2_peak   = if (language == "fr") "VO2pic (mL/kg/min)" else "VO2peak (mL/kg/min)",
+    vo2_kg_peak = if (language == "fr") "VO2pic (mL/kg/min)" else "VO2peak (mL/kg/min)",
     map_per_kg = if (language == "fr") "PMA/kg (W/kg)" else "MAP/kg (W/kg)",
-    ppo        = if (language == "fr") "PPO (W)" else "PPO (W)",
+    map_watts  = if (language == "fr") "PMA (W)" else "MAP (W)",
+    ppo        = "PPO (W)",
+    ppo_watts  = "PPO (W)",
+    vt1_vo2    = if (language == "fr") "SV1 VO2 (mL/min)" else "VT1 VO2 (mL/min)",
+    vt2_vo2    = if (language == "fr") "SV2 VO2 (mL/min)" else "VT2 VO2 (mL/min)",
     m)
 
-  metrics <- c("vo2_peak", "map_per_kg", "ppo")
-  typical_error <- 0.03  # Hopkins 2001, \u00b13 percent
+  compare_keys <- vapply(metrics, function(m) {
+    switch(m, vo2_peak = "vo2_kg_peak", ppo = "ppo_watts", m)
+  }, character(1))
 
-  df <- purrr::map_dfr(metrics, function(m) {
-    prior <- get_metric(prior_analysis, m)
-    curr <- get_metric(current_analysis, m)
-    tibble::tibble(
-      metric = metric_label(m),
-      prior = prior,
-      current = curr,
-      te_low = prior * (1 - typical_error),
-      te_high = prior * (1 + typical_error),
-      beyond = is.finite(prior) && is.finite(curr) &&
-               (curr < prior * (1 - typical_error) ||
-                curr > prior * (1 + typical_error))
+  if (isTRUE(use_metric_cv)) {
+    cmp <- compare_cpet_analyses(
+      current_analysis = current_analysis,
+      prior_analysis = prior_analysis,
+      metrics = compare_keys,
+      cv = cv,
+      z = z
     )
-  })
+    df <- tibble::tibble(
+      metric = vapply(metrics, metric_label, character(1)),
+      prior = cmp$prior,
+      current = cmp$current,
+      te_low = cmp$te_low,
+      te_high = cmp$te_high,
+      beyond = cmp$beyond_noise
+    )
+    caption_txt <- tr("metric_specific_cv_caption", language)
+  } else {
+    get_metric <- function(a, key) {
+      tryCatch({
+        val <- switch(key,
+          vo2_peak   = a@peaks@vo2_kg_peak,
+          vo2_kg_peak = a@peaks@vo2_kg_peak,
+          map_per_kg = a@map_per_kg,
+          ppo        = a@ppo_watts,
+          ppo_watts  = a@ppo_watts,
+          vt1_vo2    = a@thresholds@vt1_vo2,
+          vt2_vo2    = a@thresholds@vt2_vo2,
+          NA_real_)
+        if (is.numeric(val) && length(val) >= 1) as.numeric(val[1]) else NA_real_
+      }, error = function(e) NA_real_)
+    }
+    typical_error <- 0.03
+    df <- purrr::map_dfr(metrics, function(m) {
+      prior <- get_metric(prior_analysis, m)
+      curr <- get_metric(current_analysis, m)
+      tibble::tibble(
+        metric = metric_label(m),
+        prior = prior,
+        current = curr,
+        te_low = prior * (1 - typical_error),
+        te_high = prior * (1 + typical_error),
+        beyond = is.finite(prior) && is.finite(curr) &&
+                 (curr < prior * (1 - typical_error) ||
+                  curr > prior * (1 + typical_error))
+      )
+    })
+    caption_txt <- tr("typical_error_band", language)
+  }
+
   df$metric <- factor(df$metric, levels = rev(df$metric))
   df$color_key <- ifelse(df$beyond,
                          tr("beyond_typical_error", language),
                          tr("within_noise", language))
 
+  beyond_lbl <- tr("beyond_typical_error", language)
+  within_lbl <- tr("within_noise", language)
+
   ggplot2::ggplot(df) +
-    ggplot2::geom_errorbarh(
+    ggplot2::geom_errorbar(
       ggplot2::aes(y = .data$metric,
                    xmin = .data$te_low, xmax = .data$te_high),
-      color = pal[["stratum_band"]], height = 0.25, linewidth = 3, alpha = 0.4
+      orientation = "y",
+      color = col$ref_band, width = 0.25, linewidth = 2.6, alpha = 0.4
     ) +
     ggplot2::geom_segment(
       ggplot2::aes(y = .data$metric, yend = .data$metric,
                    x = .data$prior, xend = .data$current),
-      color = "gray60", linewidth = 0.6
+      color = col$ref_line, linewidth = 0.7
     ) +
     ggplot2::geom_point(ggplot2::aes(y = .data$metric, x = .data$prior),
-                        color = pal[["stratum_band"]], size = 3) +
+                        shape = 21, color = col$muted, fill = col$pt_fill, size = 3.0) +
     ggplot2::geom_point(
       ggplot2::aes(y = .data$metric, x = .data$current,
-                   color = .data$color_key),
-      size = 4
+                   color = .data$color_key, shape = .data$color_key),
+      size = 3.8
     ) +
     ggplot2::scale_color_manual(
-      values = stats::setNames(
-        c(pal[["vermillion"]], pal[["bluish_green"]]),
-        c(tr("beyond_typical_error", language),
-          tr("within_noise", language))
-      ),
+      values = stats::setNames(c(col$vt2, col$vt1), c(beyond_lbl, within_lbl)),
+      name = NULL
+    ) +
+    ggplot2::scale_shape_manual(
+      values = stats::setNames(c(18, 16), c(beyond_lbl, within_lbl)),
       name = NULL
     ) +
     ggplot2::labs(
       title = tr("longitudinal_title", language),
       x = NULL, y = NULL,
-      caption = tr("typical_error_band", language)
+      caption = caption_txt
+    ) +
+    theme_cardiometr(base_size = 11, dark = dark, style = "publication") +
+    ggplot2::theme(axis.line.y = ggplot2::element_blank(),
+                   axis.ticks.y = ggplot2::element_blank())
+}
+
+
+#' Format Plotmath Gas-Exchange Axis Labels
+#'
+#' @description
+#' Returns a plotmath expression with proper over-dot ventilation/gas symbols
+#' and subscripts for ggplot2 axis titles.
+#'
+#' @param var Canonical variable identifier: `"vo2"`, `"vo2_kg"`, `"vco2"`,
+#'   `"ve"`, `"ve_vo2"`, `"ve_vco2"`, `"peto2"`, `"petco2"`, `"rer"`,
+#'   `"o2_pulse"`, `"hr"`, `"power"`, `"bf"`, or `"vt"`.
+#' @param unit Optional unit string overriding the default unit.
+#' @param language Language code (`"en"` or `"fr"`).
+#'
+#' @return A `language` / `expression` object suitable for `ggplot2::labs()`.
+#'
+#' @export
+gas_label <- function(var, unit = NULL, language = "en") {
+  var <- tolower(as.character(var)[1L])
+  switch(var,
+    vo2 = substitute(dot(V)*O[2] ~ (u), list(u = unit %||% "mL/min")),
+    vo2_kg = substitute(dot(V)*O[2] ~ (u), list(u = unit %||% "mL/kg/min")),
+    vco2 = substitute(dot(V)*CO[2] ~ (u), list(u = unit %||% "mL/min")),
+    ve = substitute(dot(V)[E] ~ (u), list(u = unit %||% "L/min")),
+    ve_vo2 = expression(dot(V)[E] / dot(V)*O[2]),
+    ve_vco2 = expression(dot(V)[E] / dot(V)*CO[2]),
+    peto2 = substitute(P[ET]*O[2] ~ (u), list(u = unit %||% "mmHg")),
+    petco2 = substitute(P[ET]*CO[2] ~ (u), list(u = unit %||% "mmHg")),
+    rer = if (language == "fr") "QR" else "RER",
+    o2_pulse = if (language == "fr") {
+      substitute(dot(V)*O[2] / FC ~ (u), list(u = unit %||% "mL/batt"))
+    } else {
+      substitute(dot(V)*O[2] / HR ~ (u), list(u = unit %||% "mL/beat"))
+    },
+    hr = if (language == "fr") {
+      paste0("FC (", unit %||% "bpm", ")")
+    } else {
+      paste0("HR (", unit %||% "bpm", ")")
+    },
+    power = if (language == "fr") {
+      paste0("Puissance (", unit %||% "W", ")")
+    } else {
+      paste0("Power (", unit %||% "W", ")")
+    },
+    bf = if (language == "fr") {
+      paste0("FR (", unit %||% "resp/min", ")")
+    } else {
+      paste0("BF (", unit %||% "breaths/min", ")")
+    },
+    vt = substitute(V[T] ~ (u), list(u = unit %||% "L")),
+    var
+  )
+}
+
+
+#' Plot Breath-by-Breath Outlier Diagnostics
+#'
+#' @description
+#' Visualizes raw VO2 breaths against the prediction band (`vo2_lower` to
+#' `vo2_upper`) and highlights flagged outliers. If `x` has not yet been
+#' annotated with outlier bands, [clean_breaths()] is run with `remove = FALSE`.
+#'
+#' @param x A [CpetData] or [CpetAnalysis] object.
+#' @param method Outlier detection method passed to [clean_breaths()] when
+#'   bands are absent: `"local"` or `"model"`.
+#' @param sd_threshold SD multiplier for prediction bands (default 3).
+#' @param language Language code (`"en"` or `"fr"`).
+#' @param dark Logical; apply dark theme.
+#' @param ... Additional arguments passed to [clean_breaths()].
+#'
+#' @return A ggplot2 object.
+#'
+#' @export
+plot_outliers <- function(x,
+                          method = c("local", "model"),
+                          sd_threshold = 3,
+                          language = "en",
+                          dark = FALSE,
+                          ...) {
+  method <- match.arg(method)
+  data_obj <- if (S7::S7_inherits(x, CpetAnalysis)) x@data else x
+  if (!S7::S7_inherits(data_obj, CpetData)) {
+    cli::cli_abort("{.arg x} must be a {.cls CpetData} or {.cls CpetAnalysis} object.")
+  }
+
+  breaths <- data_obj@breaths
+  if (!all(c("outlier", "vo2_lower", "vo2_upper", "vo2_expected") %in% names(breaths))) {
+    data_obj <- clean_breaths(
+      data_obj,
+      method = method,
+      sd_threshold = sd_threshold,
+      remove = FALSE,
+      ...
+    )
+    breaths <- data_obj@breaths
+  }
+
+  df <- breaths |>
+    dplyr::mutate(
+      time_min = .data$time_s / 60,
+      status_lbl = ifelse(
+        !is.na(.data$outlier) & .data$outlier,
+        tr("outlier_flagged_label", language),
+        tr("outlier_kept_label", language)
+      )
+    )
+
+  col <- cpet_clinical_colors(dark)
+  kept_lbl <- tr("outlier_kept_label", language)
+  flag_lbl <- tr("outlier_flagged_label", language)
+
+  ggplot2::ggplot(df, ggplot2::aes(x = .data$time_min)) +
+    ggplot2::geom_ribbon(
+      ggplot2::aes(ymin = .data$vo2_lower, ymax = .data$vo2_upper),
+      fill = col$ref_band, alpha = 0.22, na.rm = TRUE
+    ) +
+    ggplot2::geom_line(
+      ggplot2::aes(y = .data$vo2_expected),
+      color = col$ref_line, linetype = "dashed", linewidth = 0.7, na.rm = TRUE
+    ) +
+    ggplot2::geom_point(
+      ggplot2::aes(y = .data$vo2_ml, color = .data$status_lbl, shape = .data$status_lbl),
+      size = 2.0, alpha = 0.85, na.rm = TRUE
+    ) +
+    ggplot2::scale_color_manual(
+      values = stats::setNames(c(col$vo2, col$vt2), c(kept_lbl, flag_lbl)),
+      name = NULL
+    ) +
+    ggplot2::scale_shape_manual(
+      values = stats::setNames(c(1, 17), c(kept_lbl, flag_lbl)),
+      name = NULL
+    ) +
+    ggplot2::labs(
+      title = tr("outlier_plot_title", language),
+      x = if (language == "fr") "Temps (min)" else "Time (min)",
+      y = gas_label("vo2", language = language)
+    ) +
+    theme_cardiometr(base_size = 11, dark = dark, style = "publication")
+}
+
+
+#' Plot Stacked Multi-Signal Threshold Inspection Panel
+#'
+#' @description
+#' Displays stacked physiological responses against VO2 (mL/min) with
+#' synchronized VT1 and VT2 markers across panels: V-slope (`VCO2`),
+#' ventilatory equivalents (`VE/VO2` and `VE/VCO2`), end-tidal gases (`PetO2`
+#' and `PetCO2`, when available), `VE`, and `RER`.
+#'
+#' @param x A [CpetData] or [CpetAnalysis] object.
+#' @param thresholds Optional [Thresholds] object overriding `x@thresholds`.
+#' @param language Language code (`"en"` or `"fr"`).
+#' @param dark Logical; apply dark theme.
+#' @param show_smooth Logical; overlay LOESS trend lines (default `TRUE`).
+#'
+#' @return A patchwork object stacking the inspection panels.
+#'
+#' @export
+plot_threshold_panel <- function(x,
+                                 thresholds = NULL,
+                                 language = "en",
+                                 dark = FALSE,
+                                 show_smooth = TRUE) {
+  if (!requireNamespace("patchwork", quietly = TRUE)) {
+    cli::cli_abort("The {.pkg patchwork} package is required for {.fn plot_threshold_panel}.")
+  }
+
+  analysis_obj <- if (S7::S7_inherits(x, CpetAnalysis)) x else NULL
+  data_obj <- if (!is.null(analysis_obj)) analysis_obj@data else x
+  if (!S7::S7_inherits(data_obj, CpetData)) {
+    cli::cli_abort("{.arg x} must be a {.cls CpetData} or {.cls CpetAnalysis} object.")
+  }
+
+  if (is.null(thresholds) && !is.null(analysis_obj)) {
+    thresholds <- analysis_obj@thresholds
+  }
+
+  ex <- filter_exercise_data(data_obj@breaths)
+  if (nrow(ex) < 3L) {
+    ex <- data_obj@breaths
+  }
+  ex <- ex[is.finite(ex$vo2_ml), , drop = FALSE]
+
+  col <- cpet_clinical_colors(dark)
+  th_theme <- theme_cardiometr(base_size = 10, dark = dark, style = "publication") +
+    ggplot2::theme(
+      plot.margin = ggplot2::margin(2, 8, 2, 8),
+      legend.position = "top",
+      legend.direction = "horizontal",
+      legend.margin = ggplot2::margin(0, 0, -2, 0),
+      legend.box.margin = ggplot2::margin(0, 0, 0, 0)
+    )
+  th_upper <- th_theme + ggplot2::theme(axis.text.x = ggplot2::element_blank())
+  x_lim <- range(ex$vo2_ml, na.rm = TRUE)
+
+  vt_layers <- if (!is.null(analysis_obj)) {
+    vt_band_layers(analysis_obj, thresholds, x_unit = "vo2", dark = dark)
+  } else {
+    layers <- list()
+    if (!is.null(thresholds) && S7::S7_inherits(thresholds, Thresholds)) {
+      if (!is.null(thresholds@vt1_vo2) && is.finite(thresholds@vt1_vo2)) {
+        layers <- c(layers, list(ggplot2::geom_vline(
+          xintercept = thresholds@vt1_vo2, linetype = "dashed",
+          color = col$vt1, linewidth = 0.7
+        )))
+      }
+      if (!is.null(thresholds@vt2_vo2) && is.finite(thresholds@vt2_vo2)) {
+        layers <- c(layers, list(ggplot2::geom_vline(
+          xintercept = thresholds@vt2_vo2, linetype = "dotdash",
+          color = col$vt2, linewidth = 0.7
+        )))
+      }
+    }
+    layers
+  }
+
+  add_vt <- function(p) {
+    if (length(vt_layers) > 0L) Reduce(`+`, vt_layers, init = p) else p
+  }
+
+  # Panel A: V-slope (VCO2 vs VO2)
+  p_vslope <- ggplot2::ggplot(ex, ggplot2::aes(x = .data$vo2_ml, y = .data$vco2_ml)) +
+    ggplot2::geom_abline(slope = 1, intercept = 0, linetype = "dotted", color = col$ref_line) +
+    ggplot2::geom_point(size = 1.4, alpha = 0.75, color = col$vo2) +
+    ggplot2::coord_cartesian(xlim = x_lim) +
+    ggplot2::labs(x = NULL, y = gas_label("vco2", language = language)) +
+    th_upper
+  if (isTRUE(show_smooth) && nrow(ex) >= 10L) {
+    p_vslope <- p_vslope + ggplot2::geom_smooth(method = "loess", se = FALSE, color = col$vo2, linewidth = 0.7)
+  }
+  p_vslope <- add_vt(p_vslope)
+
+  # Panel B: Ventilatory equivalents (VE/VO2 & VE/VCO2)
+  eq_df <- ex |>
+    dplyr::mutate(
+      ve_vo2 = if ("ve_vo2" %in% names(ex)) .data$ve_vo2 else .data$ve_l * 1000 / .data$vo2_ml,
+      ve_vco2 = if ("ve_vco2" %in% names(ex)) .data$ve_vco2 else .data$ve_l * 1000 / .data$vco2_ml
+    ) |>
+    tidyr::pivot_longer(cols = c("ve_vo2", "ve_vco2"), names_to = "series", values_to = "y_val") |>
+    dplyr::filter(is.finite(.data$y_val))
+
+  p_eq <- ggplot2::ggplot(
+      eq_df,
+      ggplot2::aes(x = .data$vo2_ml, y = .data$y_val, color = .data$series, shape = .data$series)
+    ) +
+    ggplot2::geom_point(size = 1.3, alpha = 0.75) +
+    ggplot2::coord_cartesian(xlim = x_lim) +
+    ggplot2::scale_color_manual(
+      values = c(ve_vo2 = col$vo2, ve_vco2 = col$vco2),
+      labels = c(ve_vo2 = "VE/VO2", ve_vco2 = "VE/VCO2"),
+      name = NULL
+    ) +
+    ggplot2::scale_shape_manual(
+      values = c(ve_vo2 = 16, ve_vco2 = 17),
+      labels = c(ve_vo2 = "VE/VO2", ve_vco2 = "VE/VCO2"),
+      name = NULL
+    ) +
+    ggplot2::labs(x = NULL, y = if (language == "fr") "\u00c9quivalents" else "Eq.") +
+    th_upper
+  if (isTRUE(show_smooth) && nrow(ex) >= 10L) {
+    p_eq <- p_eq + ggplot2::geom_smooth(method = "loess", se = FALSE, linewidth = 0.7)
+  }
+  p_eq <- add_vt(p_eq)
+
+  panels <- list(p_vslope, p_eq)
+
+  # Panel C: End-tidal gases (if present)
+  if (all(c("peto2_mmhg", "petco2_mmhg") %in% names(ex)) &&
+      any(is.finite(ex$peto2_mmhg)) && any(is.finite(ex$petco2_mmhg))) {
+    et_df <- ex |>
+      tidyr::pivot_longer(cols = c("peto2_mmhg", "petco2_mmhg"), names_to = "series", values_to = "y_val") |>
+      dplyr::filter(is.finite(.data$y_val))
+    p_et <- ggplot2::ggplot(
+        et_df,
+        ggplot2::aes(x = .data$vo2_ml, y = .data$y_val, color = .data$series, shape = .data$series)
+      ) +
+      ggplot2::geom_point(size = 1.3, alpha = 0.75) +
+      ggplot2::coord_cartesian(xlim = x_lim) +
+      ggplot2::scale_color_manual(
+        values = c(peto2_mmhg = col$vo2, petco2_mmhg = col$vco2),
+        labels = c(peto2_mmhg = "PetO2", petco2_mmhg = "PetCO2"),
+        name = NULL
+      ) +
+      ggplot2::scale_shape_manual(
+        values = c(peto2_mmhg = 16, petco2_mmhg = 17),
+        labels = c(peto2_mmhg = "PetO2", petco2_mmhg = "PetCO2"),
+        name = NULL
+      ) +
+      ggplot2::labs(x = NULL, y = "mmHg") +
+      th_upper
+    if (isTRUE(show_smooth) && nrow(ex) >= 10L) {
+      p_et <- p_et + ggplot2::geom_smooth(method = "loess", se = FALSE, linewidth = 0.7)
+    }
+    panels <- c(panels, list(add_vt(p_et)))
+  }
+
+  # Panel D: VE
+  p_ve <- ggplot2::ggplot(ex, ggplot2::aes(x = .data$vo2_ml, y = .data$ve_l)) +
+    ggplot2::geom_point(size = 1.3, alpha = 0.75, color = col$ve) +
+    ggplot2::coord_cartesian(xlim = x_lim) +
+    ggplot2::labs(x = NULL, y = gas_label("ve", language = language)) +
+    th_upper
+  if (isTRUE(show_smooth) && nrow(ex) >= 10L) {
+    p_ve <- p_ve + ggplot2::geom_smooth(method = "loess", se = FALSE, color = col$ve, linewidth = 0.7)
+  }
+  panels <- c(panels, list(add_vt(p_ve)))
+
+  # Panel E: RER
+  p_rer <- ggplot2::ggplot(ex, ggplot2::aes(x = .data$vo2_ml, y = .data$rer)) +
+    ggplot2::geom_hline(yintercept = 1.0, linetype = "dashed", color = col$ref_line) +
+    ggplot2::geom_point(size = 1.3, alpha = 0.75, color = col$rer) +
+    ggplot2::coord_cartesian(xlim = x_lim) +
+    ggplot2::labs(x = gas_label("vo2", language = language), y = gas_label("rer", language = language)) +
+    th_theme
+  panels <- c(panels, list(add_vt(p_rer)))
+
+  patchwork::wrap_plots(panels, ncol = 1) +
+    patchwork::plot_annotation(
+      title = tr("threshold_panel_title", language),
+      theme = ggplot2::theme(
+        plot.title = ggplot2::element_text(size = 12, face = "bold", color = col$fg),
+        plot.background = ggplot2::element_rect(fill = col$bg, color = NA),
+        panel.background = ggplot2::element_rect(fill = col$bg, color = NA)
+      )
+    )
+}
+
+
+#' Plot VO2 Kinetics Fit and Residual Diagnostics
+#'
+#' @description
+#' Visualizes a [KineticsResult] object: observed breaths, ensemble-binned
+#' points, fitted exponential curve, phase markers (`t = 0`, Phase I end,
+#' `TD`, `TD + tau`, `TD + 4*tau`), and breath-level residual diagnostics.
+#'
+#' @param x A [KineticsResult] S7 object.
+#' @param type Plot type: `"diagnostics"` (stacked fit + residuals), `"fit"`,
+#'   or `"residuals"`.
+#' @param language Language code (`"en"` or `"fr"`).
+#' @param dark Logical; apply dark theme.
+#'
+#' @return A `ggplot2` or `patchwork` object.
+#'
+#' @export
+plot_kinetics <- function(x,
+                          type = c("diagnostics", "fit", "residuals"),
+                          language = "en",
+                          dark = FALSE) {
+  type <- match.arg(type)
+  if (!S7::S7_inherits(x, KineticsResult)) {
+    cli::cli_abort("{.arg x} must be a {.cls KineticsResult} object.")
+  }
+
+  pal <- palette_cardiometr()
+  fd <- x@fitted_data
+  breath_df <- fd[fd$source == "breath", , drop = FALSE]
+  binned_df <- fd[fd$source == "binned", , drop = FALSE]
+
+  sub_txt <- sprintf(
+    "%s | tau = %.1f s | TD = %.1f s | Amp = %.0f mL/min | MRT = %.1f s | R2 = %.3f",
+    x@model, x@tau, x@td, x@amplitude, x@mrt %||% (x@td + x@tau), x@r_squared %||% NA_real_
+  )
+
+  p_fit <- ggplot2::ggplot() +
+    ggplot2::geom_point(
+      data = breath_df,
+      ggplot2::aes(x = .data$time_s, y = .data$vo2_ml),
+      color = "gray65", size = 1.0, alpha = 0.45
+    ) +
+    ggplot2::geom_point(
+      data = binned_df,
+      ggplot2::aes(x = .data$time_s, y = .data$vo2_ml),
+      color = pal[["patient"]], size = 2.0, alpha = 0.9
+    ) +
+    ggplot2::geom_line(
+      data = binned_df,
+      ggplot2::aes(x = .data$time_s, y = .data$fitted),
+      color = pal[["vermillion"]], linewidth = 1.0
+    ) +
+    ggplot2::geom_vline(xintercept = 0, linetype = "dashed", color = "gray45") +
+    ggplot2::geom_vline(xintercept = x@td + x@tau, linetype = "dotted", color = pal[["bluish_green"]]) +
+    ggplot2::labs(
+      title = tr("kinetics_plot_title", language),
+      subtitle = sub_txt,
+      x = if (language == "fr") "Temps relatif (s)" else "Relative Time (s)",
+      y = gas_label("vo2", language = language)
     ) +
     theme_cardiometr(dark = dark)
+
+  if (identical(type, "fit")) {
+    return(p_fit)
+  }
+
+  fit_start <- if (identical(x@model, "tri")) 0 else x@phase1_length_s
+  res_df <- breath_df[breath_df$time_s >= fit_start, , drop = FALSE]
+  res_sd <- stats::sd(res_df$residual, na.rm = TRUE)
+  if (!is.finite(res_sd)) res_sd <- 0
+
+  p_res <- ggplot2::ggplot(res_df, ggplot2::aes(x = .data$time_s, y = .data$residual)) +
+    ggplot2::geom_hline(yintercept = 0, color = "gray40") +
+    ggplot2::geom_hline(yintercept = c(-2 * res_sd, 2 * res_sd), linetype = "dashed", color = pal[["sky_blue"]]) +
+    ggplot2::geom_point(size = 1.2, alpha = 0.65, color = pal[["patient"]]) +
+    ggplot2::labs(
+      title = tr("kinetics_residuals_title", language),
+      x = if (language == "fr") "Temps relatif (s)" else "Relative Time (s)",
+      y = if (language == "fr") "R\u00e9sidus (mL/min)" else "Residuals (mL/min)"
+    ) +
+    theme_cardiometr(dark = dark)
+
+  if (identical(type, "residuals")) {
+    return(p_res)
+  }
+
+  if (!requireNamespace("patchwork", quietly = TRUE)) {
+    return(p_fit)
+  }
+  bg_fill <- if (isTRUE(dark)) "#212529" else "white"
+  patchwork::wrap_plots(p_fit, p_res, ncol = 1, heights = c(2, 1)) +
+    patchwork::plot_annotation(
+      theme = ggplot2::theme(
+        plot.background = ggplot2::element_rect(fill = bg_fill, color = NA),
+        panel.background = ggplot2::element_rect(fill = bg_fill, color = NA)
+      )
+    )
+}
+
+
+#' Plot Clinical and Ventilatory Indices
+#'
+#' @description
+#' Renders a publication-styled multi-panel summary of ventilatory efficiency
+#' and recovery metrics: Oxygen Uptake Efficiency Slope (OUES, `VO2` vs
+#' `log10(VE)`), `VE/VCO2` slope with Sun et al. (2002) ULN reference, and
+#' 1-minute heart rate recovery (`HRR1`) when recovery breaths are present.
+#'
+#' @param x A [CpetAnalysis] or [CpetData] object.
+#' @param language Language code (`"en"` or `"fr"`).
+#' @param dark Logical; apply dark theme.
+#' @param style Theme style passed to [theme_cardiometr()] (`"publication"` by
+#'   default).
+#'
+#' @return A `patchwork` object.
+#'
+#' @export
+plot_ventilatory_indices <- function(x,
+                                     language = "en",
+                                     dark = FALSE,
+                                     style = "publication") {
+  if (!requireNamespace("patchwork", quietly = TRUE)) {
+    cli::cli_abort("The {.pkg patchwork} package is required for {.fn plot_ventilatory_indices}.")
+  }
+
+  analysis_obj <- if (S7::S7_inherits(x, CpetAnalysis)) x else NULL
+  data_obj <- if (!is.null(analysis_obj)) analysis_obj@data else x
+  if (!S7::S7_inherits(data_obj, CpetData)) {
+    cli::cli_abort("{.arg x} must be a {.cls CpetData} or {.cls CpetAnalysis} object.")
+  }
+
+  vi <- if (!is.null(analysis_obj) && !is.null(analysis_obj@ventilatory_indices)) {
+    analysis_obj@ventilatory_indices
+  } else {
+    compute_ventilatory_indices(x)
+  }
+
+  col <- cpet_clinical_colors(dark)
+  th <- theme_cardiometr(base_size = 11, dark = dark, style = style)
+  pt_fill <- col$pt_fill
+
+  ex <- filter_exercise_data(data_obj@breaths)
+  if (nrow(ex) < 5L) ex <- data_obj@breaths
+
+  # Panel 1: OUES (VO2 vs log10(VE))
+  oues_df <- ex |>
+    dplyr::filter(is.finite(.data$vo2_ml), is.finite(.data$ve_l),
+                  .data$vo2_ml > 0, .data$ve_l > 0) |>
+    dplyr::mutate(log10_ve = log10(.data$ve_l))
+
+  oues_sub <- if (!is.null(vi@oues) && is.finite(vi@oues)) {
+    sprintf("OUES 100%% = %.0f (R\u00b2 = %.2f)%s",
+            vi@oues, vi@oues_r2 %||% NA_real_,
+            if (!is.null(vi@oues_90) && is.finite(vi@oues_90)) {
+              sprintf(" | 90%% = %.0f", vi@oues_90)
+            } else "")
+  } else NULL
+
+  p_oues <- ggplot2::ggplot(oues_df, ggplot2::aes(x = .data$log10_ve, y = .data$vo2_ml)) +
+    geom_cpet_points(color = col$vo2, fill = pt_fill, size = 1.9, alpha = 0.8) +
+    ggplot2::geom_smooth(method = "lm", se = TRUE, color = col$vo2,
+                         fill = col$ref_band, alpha = 0.20, linewidth = 0.9) +
+    ggplot2::labs(
+      title = "OUES",
+      subtitle = oues_sub,
+      x = expression(log[10](dot(V)[E] ~ (L/min))),
+      y = gas_label("vo2", language = language)
+    ) +
+    th
+
+  # Panel 2: VE vs VCO2 slope
+  ve_df <- ex |>
+    dplyr::filter(is.finite(.data$ve_l), is.finite(.data$vco2_ml),
+                  .data$ve_l > 0, .data$vco2_ml > 0) |>
+    dplyr::mutate(vco2_l = .data$vco2_ml / 1000)
+
+  ve_sub <- if (!is.null(vi@ve_vco2_slope) && is.finite(vi@ve_vco2_slope)) {
+    uln_txt <- if (!is.null(vi@ve_vco2_uln) && is.finite(vi@ve_vco2_uln)) {
+      sprintf(" | %s = %.1f", tr("uln_short", language), vi@ve_vco2_uln)
+    } else ""
+    sprintf("%s = %.1f | Nadir = %.1f%s",
+            if (language == "fr") "Pente" else "Slope",
+            vi@ve_vco2_slope, vi@ve_vco2_nadir %||% NA_real_, uln_txt)
+  } else NULL
+
+  p_ve <- ggplot2::ggplot(ve_df, ggplot2::aes(x = .data$vco2_l, y = .data$ve_l)) +
+    geom_cpet_points(color = col$ve, fill = pt_fill, size = 1.9, alpha = 0.8) +
+    ggplot2::geom_smooth(method = "lm", se = TRUE, color = col$ve,
+                         fill = col$ref_band, alpha = 0.20, linewidth = 0.9) +
+    ggplot2::labs(
+      title = expression(dot(V)[E] / dot(V)*CO[2]),
+      subtitle = ve_sub,
+      x = gas_label("vco2", unit = "L/min", language = language),
+      y = gas_label("ve", language = language)
+    ) +
+    th
+
+  if (!is.null(vi@ve_vco2_uln) && is.finite(vi@ve_vco2_uln) && nrow(ve_df) >= 2L) {
+    intercept_uln <- vi@ve_vco2_intercept %||% 0
+    p_ve <- p_ve + ggplot2::geom_abline(
+      slope = vi@ve_vco2_uln,
+      intercept = intercept_uln,
+      linetype = "dashed",
+      color = col$vt2,
+      linewidth = 0.7
+    )
+  }
+
+  panels <- list(p_oues, p_ve)
+
+  # Optional Panel 3: Recovery HR when HRR1 is available
+  breaths_all <- data_obj@breaths
+  if (!is.null(vi@hrr1_bpm) && is.finite(vi@hrr1_bpm) &&
+      "phase" %in% names(breaths_all) && "hr_bpm" %in% names(breaths_all)) {
+    rec <- breaths_all[!is.na(breaths_all$phase) & breaths_all$phase == "recovery" &
+                         is.finite(breaths_all$hr_bpm), , drop = FALSE]
+    if (nrow(rec) >= 3L) {
+      rec$rec_s <- rec$time_s - min(rec$time_s)
+      p_hrr <- ggplot2::ggplot(rec, ggplot2::aes(x = .data$rec_s, y = .data$hr_bpm)) +
+        ggplot2::geom_line(color = col$hr, linewidth = 0.8) +
+        geom_cpet_points(color = col$hr, fill = pt_fill, size = 1.9, alpha = 0.9) +
+        ggplot2::geom_vline(xintercept = 60, linetype = "dashed", color = col$ref_line, linewidth = 0.65) +
+        ggplot2::labs(
+          title = sprintf("HRR1 = %.0f bpm", vi@hrr1_bpm),
+          x = if (language == "fr") "R\u00e9cup\u00e9ration (s)" else "Recovery (s)",
+          y = gas_label("hr", language = language)
+        ) +
+        th
+      panels <- c(panels, list(p_hrr))
+    }
+  }
+
+  patchwork::wrap_plots(panels, ncol = length(panels)) +
+    patchwork::plot_annotation(
+      title = tr("vent_indices_plot_title", language),
+      theme = ggplot2::theme(
+        plot.title = ggplot2::element_text(size = 12, face = "bold", color = col$fg),
+        plot.background = ggplot2::element_rect(fill = col$bg, color = NA),
+        panel.background = ggplot2::element_rect(fill = col$bg, color = NA)
+      )
+    )
+}
+
+
+#' Plot Normative VO2peak Percentile Gauge
+#'
+#' @description
+#' Displays the participant's measured peak oxygen uptake (`mL/kg/min`) against
+#' population or athlete normative percentile bands (`<20th`, `20-40th`,
+#' `40-60th`, `60-80th`, `80-95th`, `>95th`).
+#'
+#' @param x A [CpetAnalysis] object.
+#' @param sport Sport stratum for [get_normative_data()] (`"cycling"`,
+#'   `"running"`, `"triathlon"`, `"general"`, or `NULL` to auto-select from
+#'   modality).
+#' @param level Competitive level (`"elite"`, `"competitive"`,
+#'   `"recreational"`, `"sedentary"`).
+#' @param language Language code (`"en"` or `"fr"`).
+#' @param dark Logical; apply dark theme.
+#'
+#' @return A `ggplot2` object.
+#'
+#' @export
+plot_percentile_gauge <- function(x,
+                                  sport = NULL,
+                                  level = "recreational",
+                                  language = "en",
+                                  dark = FALSE) {
+  if (!S7::S7_inherits(x, CpetAnalysis)) {
+    cli::cli_abort("{.arg x} must be a {.cls CpetAnalysis} object.")
+  }
+
+  p <- x@data@participant
+  vo2_kg <- tryCatch(x@peaks@vo2_kg_peak, error = function(e) NA_real_)
+
+  mod_in <- tryCatch(x@protocol_config@modality, error = function(e) "cycling")
+  sport_use <- if (is.null(sport) || !nzchar(sport) || identical(sport, "general")) {
+    default_sport_for_modality(mod_in %||% "cycling")
+  } else {
+    sport
+  }
+
+  stratum <- tryCatch(
+    get_normative_data(sport = sport_use, level = level, sex = p@sex, age = p@age),
+    error = function(e) NULL
+  )
+  z_res <- if (!is.null(stratum) && is.finite(vo2_kg)) {
+    z_score(vo2_kg, stratum, metric = "vo2max")
+  } else NULL
+
+  if (is.null(stratum) || is.null(z_res) || !is.finite(z_res$mean) || !is.finite(z_res$sd)) {
+    return(
+      ggplot2::ggplot() +
+        ggplot2::annotate("text", x = 0.5, y = 0.5,
+                          label = tr("insufficient_stratum_data", language),
+                          color = "gray50") +
+        ggplot2::scale_x_continuous(breaks = NULL) +
+        ggplot2::scale_y_continuous(breaks = NULL) +
+        ggplot2::labs(x = NULL, y = NULL) +
+        theme_cardiometr(dark = dark, style = "publication") +
+        ggplot2::theme(axis.line = ggplot2::element_blank(), axis.ticks = ggplot2::element_blank())
+    )
+  }
+
+  mu <- z_res$mean
+  s_val <- z_res$sd
+  cuts <- mu + stats::qnorm(c(0.01, 0.20, 0.40, 0.60, 0.80, 0.95, 0.99)) * s_val
+  cuts <- pmax(5, cuts)
+  if (is.finite(vo2_kg)) {
+    cuts[1L] <- min(cuts[1L], vo2_kg - 3)
+    cuts[7L] <- max(cuts[7L], vo2_kg + 3)
+  }
+
+  col <- cpet_clinical_colors(dark)
+  band_labels <- c("<20%", "20\u201340%", "40\u201360%", "60\u201380%", "80\u201395%", ">95%")
+  band_df <- tibble::tibble(
+    xmin = cuts[1:6],
+    xmax = cuts[2:7],
+    xmid = (cuts[1:6] + cuts[2:7]) / 2,
+    band = factor(band_labels, levels = band_labels)
+  )
+
+  seq_cols <- if (isTRUE(dark)) {
+    c("#334155", "#3B526B", "#3F6586", "#427AA3", "#4991C2", "#56B4E9")
+  } else {
+    c("#CBD5E1", "#B6C9DC", "#9BBAD6", "#7AA8CE", "#4F91C4", "#1F74B3")
+  }
+  band_fills <- stats::setNames(seq_cols, band_labels)
+
+  pct_prefix <- if (identical(z_res$sd_source, "estimated")) "~p" else "p"
+  pt_lbl <- sprintf("%.1f mL/kg/min (%s%.0f, z = %.2f)", vo2_kg, pct_prefix, z_res$percentile, z_res$z)
+
+  ggplot2::ggplot(band_df) +
+    ggplot2::geom_rect(
+      ggplot2::aes(xmin = .data$xmin, xmax = .data$xmax, ymin = 0.28, ymax = 0.68, fill = .data$band),
+      alpha = 0.65, color = col$bg, linewidth = 0.6
+    ) +
+    ggplot2::geom_text(
+      ggplot2::aes(x = .data$xmid, y = 0.14, label = .data$band),
+      size = 2.8, color = col$muted
+    ) +
+    ggplot2::geom_vline(xintercept = vo2_kg, color = col$fg, linewidth = 1.1) +
+    ggplot2::annotate(
+      "point", x = vo2_kg, y = 0.48, shape = 21, size = 4.4,
+      stroke = 1.2, color = col$fg, fill = col$pt_fill
+    ) +
+    ggplot2::annotate(
+      "text", x = vo2_kg, y = 0.86, label = pt_lbl,
+      fontface = "bold", size = 3.5, color = col$fg, hjust = 0.5
+    ) +
+    ggplot2::scale_fill_manual(values = band_fills, name = NULL) +
+    ggplot2::scale_y_continuous(limits = c(0.02, 1.02), breaks = NULL) +
+    ggplot2::coord_cartesian(clip = "off") +
+    ggplot2::labs(
+      title = tr("percentile_gauge_title", language),
+      subtitle = sprintf("%s (%s)", stratum$description, stratum$citation_short),
+      x = gas_label("vo2_kg", language = language),
+      y = NULL
+    ) +
+    theme_cardiometr(base_size = 11, dark = dark, style = "publication") +
+    ggplot2::theme(
+      legend.position = "none",
+      axis.line.y = ggplot2::element_blank(),
+      axis.ticks.y = ggplot2::element_blank()
+    )
 }
