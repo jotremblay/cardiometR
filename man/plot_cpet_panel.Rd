@@ -13,7 +13,10 @@ plot_cpet_panel(
   averaging_window = 30,
   expected_efficiency = 0.2,
   modality = NULL,
-  dark = FALSE
+  dark = FALSE,
+  include_phases = FALSE,
+  mvv = NULL,
+  show_rf_isolines = FALSE
 )
 }
 \arguments{
@@ -37,6 +40,17 @@ auto-detection from data columns (default NULL)}
 
 \item{dark}{Logical; use the dark \code{theme_cardiometr_dark()} theme
 (default FALSE).}
+
+\item{include_phases}{Logical; when \code{TRUE}, include pre-exercise rest/warmup
+and post-exercise recovery segments on Panel 9 (\verb{VE vs Time}) with vertical
+exercise start/end markers (default \code{FALSE}).}
+
+\item{mvv}{Optional maximal voluntary ventilation in L/min; when provided,
+draws an 85 percent MVV reference line on Panel 9 (\verb{VE vs Time}).}
+
+\item{show_rf_isolines}{Logical; when \code{TRUE} and tidal volume (\code{vt_l}) is
+present, draws reference lines corresponding to breathing frequencies of
+20 and 50 breaths/min at median exercise tidal volume on Panel 9.}
 }
 \value{
 A ggplot2 patchwork object with 9 panels

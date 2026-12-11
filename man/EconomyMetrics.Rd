@@ -10,7 +10,10 @@ EconomyMetrics(
   running_economy = integer(0),
   reference_stage = integer(0),
   reference_speed = integer(0),
-  reference_power = integer(0)
+  reference_power = integer(0),
+  delta_efficiency = NULL,
+  energy_cost_kcal_kg_km = NULL,
+  by_stage = NULL
 )
 }
 \arguments{
@@ -25,6 +28,15 @@ EconomyMetrics(
 \item{reference_speed}{Speed at which economy was calculated in km/h (treadmill)}
 
 \item{reference_power}{Power at which efficiency was calculated in watts (cycling)}
+
+\item{delta_efficiency}{Optional cycling delta efficiency as percentage across
+steady-state submaximal stages}
+
+\item{energy_cost_kcal_kg_km}{Optional running caloric energy cost in
+kcal/kg/km}
+
+\item{by_stage}{Optional data frame of stage-by-stage economy/efficiency
+metrics}
 }
 \value{
 An EconomyMetrics S7 object

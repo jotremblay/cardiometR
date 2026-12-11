@@ -72,5 +72,32 @@ utils::globalVariables(c(
 
   # Plot aes() mappings
   "slope",
-  "vo2_expected"
+  "vo2_expected",
+  "vo2_lower",
+  "vo2_upper",
+  "outlier",
+  "fitted",
+  "residual",
+  "source",
+  "metabolic_power_w",
+  "panel",
+  "x_val",
+  "y_val",
+  "series",
+  "te_low",
+  "te_high",
+  "t_rel",
+  "vco2_l",
+  "log10_ve",
+  "xmin",
+  "xmax",
+  "band",
+  "rec_s",
+  "pct_label",
+  "status_lbl",
+  "yintercept",
+  "is_std",
+  "slope_lbl",
+  "ref_y",
+  "xmid"
 ))

@@ -10,7 +10,8 @@ plot_predicted_comparison(
   level = "recreational",
   language = "en",
   show_citation = TRUE,
-  prediction_source = "jones"
+  prediction_source = "jones",
+  dark = FALSE
 )
 }
 \arguments{
@@ -27,6 +28,8 @@ or NULL for general population only (default NULL)}
 
 \item{prediction_source}{Prediction equation source: \code{"jones"} (default)
 or \code{"prefaut"}.}
+
+\item{dark}{Logical; apply dark theme (default \code{FALSE})}
 }
 \value{
 A ggplot2 object with citation attributes for bibliography

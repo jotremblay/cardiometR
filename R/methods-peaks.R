@@ -133,13 +133,32 @@ find_time_to_peak <- function(x, averaging = 30) {
 
 #' Calculate VO2 Plateau
 #'
-#' Checks if a VO2 plateau was achieved (< 150 mL/min increase
-#' in final stage despite increased workload).
+#' @description
+#' Checks whether a VO2 plateau was achieved at maximal exercise. Supports:
+#' - `"step"`: discrete-stage criterion (< `threshold` mL/min increase between
+#'   final two stages despite rising workload).
+#' - `"ramp_slope"`: Niemeyer et al. (2020) / Bruggisser et al. (2024) ramp
+#'   slope-ratio criterion comparing the terminal VO2-power slope (final
+#'   `terminal_watts` W) against `< slope_ratio_threshold` (default 50 percent)
+#'   of the submaximal VO2-power slope.
+#' - `"auto"`: uses `"ramp_slope"` when the protocol is labeled as a ramp or
+#'   when no discrete stage table is present with continuous power data;
+#'   otherwise uses `"step"`.
 #'
-#' @param x A CpetData object with stages
-#' @param threshold Maximum VO2 increase to consider a plateau (default 150 mL/min)
+#' @param x A [CpetData] object.
+#' @param threshold Maximum VO2 increase in mL/min to consider a step plateau
+#'   (default 150 mL/min).
+#' @param method Plateau assessment method: `"auto"`, `"step"`, or
+#'   `"ramp_slope"`.
+#' @param submax_slope Optional pre-computed submaximal VO2/power slope in
+#'   mL/min/W for `"ramp_slope"`. Computed over 20-75 percent of peak power when
+#'   `NULL`.
+#' @param terminal_watts Terminal power span in watts for `"ramp_slope"`
+#'   (default 50 W).
+#' @param slope_ratio_threshold Maximum ratio of terminal to submaximal slope to
+#'   classify a ramp plateau (default 0.50).
 #'
-#' @return List with plateau status and details
+#' @return A list with `plateau`, `method`, and supporting metrics/message.
 #'
 #' @examples
 #' file <- system.file("extdata", "example_cosmed.xlsx", package = "cardiometR")
@@ -147,10 +166,43 @@ find_time_to_peak <- function(x, averaging = 30) {
 #' check_vo2_plateau(data)
 #'
 #' @export
-check_vo2_plateau <- function(x, threshold = 150) {
+check_vo2_plateau <- function(
+  x,
+  threshold = 150,
+  method = c("auto", "step", "ramp_slope"),
+  submax_slope = NULL,
+  terminal_watts = 50,
+  slope_ratio_threshold = 0.50
+) {
+  method <- match.arg(method)
+
+  if (identical(method, "auto")) {
+    proto <- tryCatch(tolower(x@metadata@protocol %||% ""), error = function(e) "")
+    ex_chk <- tryCatch(filter_exercise_data(x@breaths), error = function(e) x@breaths)
+    has_cont_power <- "power_w" %in% names(ex_chk) &&
+      length(unique(round(ex_chk$power_w[is.finite(ex_chk$power_w) & ex_chk$power_w > 0]))) >= 6L
+    if (grepl("ramp", proto) && has_cont_power) {
+      method <- "ramp_slope"
+    } else if ((is.null(x@stages) || nrow(x@stages) < 2L) && has_cont_power) {
+      method <- "ramp_slope"
+    } else {
+      method <- "step"
+    }
+  }
+
+  if (identical(method, "ramp_slope")) {
+    return(check_vo2_plateau_ramp(
+      x = x,
+      submax_slope = submax_slope,
+      terminal_watts = terminal_watts,
+      slope_ratio_threshold = slope_ratio_threshold
+    ))
+  }
+
   if (is.null(x@stages) || nrow(x@stages) < 2) {
     return(list(
       plateau = NA,
+      method = "step",
       message = "Insufficient stage data to assess plateau"
     ))
   }
@@ -179,6 +231,7 @@ check_vo2_plateau <- function(x, threshold = 150) {
   if (!"stage" %in% names(breaths)) {
     return(list(
       plateau = NA,
+      method = "step",
       message = "Insufficient stage data to assess plateau"
     ))
   }
@@ -197,6 +250,7 @@ check_vo2_plateau <- function(x, threshold = 150) {
   if (nrow(stage_summary) < 2) {
     return(list(
       plateau = NA,
+      method = "step",
       message = "Insufficient complete stages"
     ))
   }
@@ -210,6 +264,7 @@ check_vo2_plateau <- function(x, threshold = 150) {
 
   list(
     plateau = plateau_achieved,
+    method = "step",
     vo2_increase = vo2_diff,
     power_increase = power_diff,
     message = if (plateau_achieved) {
@@ -220,6 +275,172 @@ check_vo2_plateau <- function(x, threshold = 150) {
       )
     } else {
       sprintf("No plateau (VO2 increased by %.0f mL/min)", vo2_diff)
+    }
+  )
+}
+
+
+#' @keywords internal
+check_vo2_plateau_ramp <- function(x,
+                                   submax_slope = NULL,
+                                   terminal_watts = 50,
+                                   slope_ratio_threshold = 0.50) {
+  ex <- filter_exercise_data(x@breaths)
+  if (!"power_w" %in% names(ex) || all(!is.finite(ex$power_w))) {
+    return(list(
+      plateau = NA,
+      method = "ramp_slope",
+      message = "Power data required for ramp slope-ratio plateau check"
+    ))
+  }
+
+  df <- ex[is.finite(ex$vo2_ml) & is.finite(ex$power_w) & ex$power_w > 0, , drop = FALSE]
+  if (nrow(df) < 10L) {
+    return(list(
+      plateau = NA,
+      method = "ramp_slope",
+      message = "Insufficient ramp breaths to assess plateau"
+    ))
+  }
+
+  p_max <- max(df$power_w, na.rm = TRUE)
+  if (is.null(submax_slope) || !is.finite(submax_slope)) {
+    sub_df <- df[df$power_w >= 0.20 * p_max & df$power_w <= 0.75 * p_max, , drop = FALSE]
+    if (nrow(sub_df) < 5L) {
+      sub_df <- df[df$power_w < p_max - terminal_watts, , drop = FALSE]
+    }
+    if (nrow(sub_df) < 5L || stats::sd(sub_df$power_w) == 0) {
+      return(list(
+        plateau = NA,
+        method = "ramp_slope",
+        message = "Insufficient submaximal range for ramp slope calculation"
+      ))
+    }
+    submax_slope <- unname(stats::coef(stats::lm(vo2_ml ~ power_w, data = sub_df))[["power_w"]])
+  }
+
+  term_df <- df[df$power_w >= p_max - terminal_watts, , drop = FALSE]
+  if (nrow(term_df) < 5L) {
+    t_end <- max(df$time_s, na.rm = TRUE)
+    term_df <- df[df$time_s >= t_end - 60, , drop = FALSE]
+  }
+  if (nrow(term_df) < 5L || stats::sd(term_df$power_w) == 0) {
+    return(list(
+      plateau = NA,
+      method = "ramp_slope",
+      message = "Insufficient terminal breaths for ramp slope calculation"
+    ))
+  }
+
+  terminal_slope <- unname(stats::coef(stats::lm(vo2_ml ~ power_w, data = term_df))[["power_w"]])
+  slope_ratio <- if (is.finite(submax_slope) && submax_slope > 0) {
+    terminal_slope / submax_slope
+  } else {
+    NA_real_
+  }
+
+  plateau_achieved <- is.finite(slope_ratio) && slope_ratio < slope_ratio_threshold
+  vo2_inc <- utils::tail(term_df$vo2_ml, 1L) - term_df$vo2_ml[1L]
+  power_inc <- max(term_df$power_w) - min(term_df$power_w)
+
+  list(
+    plateau = plateau_achieved,
+    method = "ramp_slope",
+    terminal_slope = terminal_slope,
+    submax_slope = submax_slope,
+    slope_ratio = slope_ratio,
+    vo2_increase = vo2_inc,
+    power_increase = power_inc,
+    message = if (isTRUE(plateau_achieved)) {
+      sprintf(
+        "VO2 ramp plateau achieved (terminal/submax slope ratio %.2f < %.2f)",
+        slope_ratio, slope_ratio_threshold
+      )
+    } else {
+      sprintf(
+        "No ramp plateau (terminal/submax slope ratio %.2f >= %.2f)",
+        slope_ratio, slope_ratio_threshold
+      )
+    }
+  )
+}
+
+
+#' Verify Peak VO2 Using a Supramaximal Verification Bout
+#'
+#' @description
+#' Compares peak oxygen uptake measured during a constant-load verification bout
+#' against the incremental CPET peak VO2 using the same rolling averaging
+#' window and a relative tolerance threshold (default 3 percent).
+#'
+#' @param incremental Incremental CPET result as a [CpetData], [CpetAnalysis], or
+#'   [PeakValues] object.
+#' @param verification Constant-load verification bout as a [CpetData],
+#'   [CpetAnalysis], or [PeakValues] object.
+#' @param averaging Rolling averaging window in seconds applied identically to
+#'   both bouts when breath data are provided (default 30).
+#' @param tolerance_pct Maximum positive percentage difference by which
+#'   verification VO2peak may exceed incremental VO2peak while still confirming
+#'   the incremental peak (default 3 percent).
+#'
+#' @return A list with `confirmed`, `incremental_vo2_peak`,
+#'   `verification_vo2_peak`, `diff_ml`, `diff_pct`, `tolerance_pct`,
+#'   `averaging_s`, `best_vo2_peak`, and `message`.
+#'
+#' @references
+#' Poole DC, Jones AM. Measurement of the maximum oxygen uptake VO2max: VO2peak
+#' is no longer acceptable. J Appl Physiol. 2017;122(4):997-1002.
+#'
+#' @export
+verify_vo2_peak <- function(
+  incremental,
+  verification,
+  averaging = 30,
+  tolerance_pct = 3
+) {
+  extract_peak_vo2 <- function(obj, arg_name) {
+    if (S7::S7_inherits(obj, PeakValues)) {
+      return(obj@vo2_peak)
+    }
+    if (S7::S7_inherits(obj, CpetAnalysis)) {
+      if (!is.null(obj@peaks) && identical(as.numeric(obj@peaks@averaging_s), as.numeric(averaging))) {
+        return(obj@peaks@vo2_peak)
+      }
+      return(find_peaks(obj@data, averaging = averaging)@vo2_peak)
+    }
+    if (S7::S7_inherits(obj, CpetData)) {
+      return(find_peaks(obj, averaging = averaging)@vo2_peak)
+    }
+    cli::cli_abort("{.arg {arg_name}} must be a {.cls CpetData}, {.cls CpetAnalysis}, or {.cls PeakValues} object.")
+  }
+
+  inc_vo2 <- extract_peak_vo2(incremental, "incremental")
+  ver_vo2 <- extract_peak_vo2(verification, "verification")
+
+  diff_ml <- ver_vo2 - inc_vo2
+  diff_pct <- if (is.finite(inc_vo2) && inc_vo2 > 0) 100 * diff_ml / inc_vo2 else NA_real_
+  confirmed <- is.finite(diff_pct) && diff_pct <= tolerance_pct
+  best_vo2 <- max(c(inc_vo2, ver_vo2), na.rm = TRUE)
+
+  list(
+    confirmed = confirmed,
+    incremental_vo2_peak = inc_vo2,
+    verification_vo2_peak = ver_vo2,
+    diff_ml = diff_ml,
+    diff_pct = diff_pct,
+    tolerance_pct = tolerance_pct,
+    averaging_s = averaging,
+    best_vo2_peak = best_vo2,
+    message = if (isTRUE(confirmed)) {
+      sprintf(
+        "Incremental VO2peak confirmed by verification bout (diff %+.1f%% <= %.1f%%).",
+        diff_pct, tolerance_pct
+      )
+    } else {
+      sprintf(
+        "Verification bout exceeded incremental VO2peak by %+.1f%% (> %.1f%% tolerance).",
+        diff_pct, tolerance_pct
+      )
     }
   )
 }

@@ -4,7 +4,13 @@
 \alias{plot_power}
 \title{Plot Power Output Response}
 \usage{
-plot_power(x, show_vo2 = TRUE, expected_efficiency = 0.2, language = "en")
+plot_power(
+  x,
+  show_vo2 = TRUE,
+  expected_efficiency = 0.2,
+  language = "en",
+  dark = FALSE
+)
 }
 \arguments{
 \item{x}{A CpetData object}
@@ -15,6 +21,8 @@ plot_power(x, show_vo2 = TRUE, expected_efficiency = 0.2, language = "en")
 (default 0.20). Set to NULL to hide expected line.}
 
 \item{language}{Language for labels}
+
+\item{dark}{Logical; apply dark theme (default \code{FALSE})}
 }
 \value{
 A ggplot2 object

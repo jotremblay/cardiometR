@@ -4,7 +4,11 @@
 \alias{theme_cardiometr}
 \title{cardiometR ggplot2 Theme}
 \usage{
-theme_cardiometr(base_size = 12, dark = FALSE)
+theme_cardiometr(
+  base_size = 12,
+  dark = FALSE,
+  style = c("default", "publication")
+)
 }
 \arguments{
 \item{base_size}{Base font size (default 12).}
@@ -13,6 +17,10 @@ theme_cardiometr(base_size = 12, dark = FALSE)
 backgrounds, light axis/text colours) so ggplot output reads on a
 dark Shiny shell. Default \code{FALSE} is identical to the original
 light-on-white theme used by Typst PDF reports.}
+
+\item{style}{Visual theme preset: \code{"default"} (cardiometR standard) or
+\code{"publication"} (\emph{Acta Physiologica} / \code{whippr}-inspired journal style
+with outward ticks, crisp axes, and horizontal-only subtle gridlines).}
 }
 \value{
 A ggplot2 theme object.
@@ -27,5 +35,6 @@ axis lines. Designed to read well under light and dark UI surfaces.
 \dontrun{
 library(ggplot2)
 ggplot(mtcars, aes(wt, mpg)) + geom_point() + theme_cardiometr()
+ggplot(mtcars, aes(wt, mpg)) + geom_point() + theme_cardiometr(style = "publication")
 }
 }

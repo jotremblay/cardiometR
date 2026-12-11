@@ -4,19 +4,50 @@
 \alias{check_vo2_plateau}
 \title{Calculate VO2 Plateau}
 \usage{
-check_vo2_plateau(x, threshold = 150)
+check_vo2_plateau(
+  x,
+  threshold = 150,
+  method = c("auto", "step", "ramp_slope"),
+  submax_slope = NULL,
+  terminal_watts = 50,
+  slope_ratio_threshold = 0.5
+)
 }
 \arguments{
-\item{x}{A CpetData object with stages}
+\item{x}{A \link{CpetData} object.}
 
-\item{threshold}{Maximum VO2 increase to consider a plateau (default 150 mL/min)}
+\item{threshold}{Maximum VO2 increase in mL/min to consider a step plateau
+(default 150 mL/min).}
+
+\item{method}{Plateau assessment method: \code{"auto"}, \code{"step"}, or
+\code{"ramp_slope"}.}
+
+\item{submax_slope}{Optional pre-computed submaximal VO2/power slope in
+mL/min/W for \code{"ramp_slope"}. Computed over 20-75 percent of peak power when
+\code{NULL}.}
+
+\item{terminal_watts}{Terminal power span in watts for \code{"ramp_slope"}
+(default 50 W).}
+
+\item{slope_ratio_threshold}{Maximum ratio of terminal to submaximal slope to
+classify a ramp plateau (default 0.50).}
 }
 \value{
-List with plateau status and details
+A list with \code{plateau}, \code{method}, and supporting metrics/message.
 }
 \description{
-Checks if a VO2 plateau was achieved (< 150 mL/min increase
-in final stage despite increased workload).
+Checks whether a VO2 plateau was achieved at maximal exercise. Supports:
+\itemize{
+\item \code{"step"}: discrete-stage criterion (< \code{threshold} mL/min increase between
+final two stages despite rising workload).
+\item \code{"ramp_slope"}: Niemeyer et al. (2020) / Bruggisser et al. (2024) ramp
+slope-ratio criterion comparing the terminal VO2-power slope (final
+\code{terminal_watts} W) against \verb{< slope_ratio_threshold} (default 50 percent)
+of the submaximal VO2-power slope.
+\item \code{"auto"}: uses \code{"ramp_slope"} when the protocol is labeled as a ramp or
+when no discrete stage table is present with continuous power data;
+otherwise uses \code{"step"}.
+}
 }
 \examples{
 file <- system.file("extdata", "example_cosmed.xlsx", package = "cardiometR")

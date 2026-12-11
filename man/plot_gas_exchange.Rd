@@ -9,7 +9,8 @@ plot_gas_exchange(
   variables = c("vo2", "vco2", "rer"),
   smooth = FALSE,
   normalize = FALSE,
-  language = "en"
+  language = "en",
+  dark = FALSE
 )
 }
 \arguments{
@@ -22,6 +23,8 @@ plot_gas_exchange(
 \item{normalize}{Normalize to body weight (show mL/kg/min for VO2)}
 
 \item{language}{Language for labels}
+
+\item{dark}{Logical; apply dark theme (default \code{FALSE})}
 }
 \value{
 A ggplot2 object

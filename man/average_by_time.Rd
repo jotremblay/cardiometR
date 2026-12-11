@@ -4,7 +4,7 @@
 \alias{average_by_time}
 \title{Average Breaths by Time Windows}
 \usage{
-average_by_time(breaths, window)
+average_by_time(breaths, window, bin_align = c("floor", "round", "ceiling"))
 }
 \arguments{
 \item{breaths}{Breath-by-breath data tibble}

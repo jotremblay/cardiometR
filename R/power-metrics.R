@@ -229,6 +229,11 @@ populate_phase1_metrics <- function(analysis, stage_summary, breath_df,
     error = function(e) { cli::cli_warn("Steady-state check failed: {e$message}"); NULL }
   )
 
+  analysis@ventilatory_indices <- tryCatch(
+    compute_ventilatory_indices(analysis),
+    error = function(e) { cli::cli_warn("Ventilatory indices computation failed: {e$message}"); NULL }
+  )
+
   analysis@z_scores <- tryCatch({
     modality_in <- tryCatch(analysis@protocol_config@modality, error = function(e) NULL)
     if (is.null(modality_in) || !length(modality_in) || !nzchar(modality_in)) {

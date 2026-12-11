@@ -462,3 +462,66 @@ method(print, QualityAssessment) <- function(x, ...) {
 
   invisible(x)
 }
+
+
+method(print, VentilatoryIndices) <- function(x, ...) {
+  cli::cli_h3("Clinical & Ventilatory Indices")
+  fmt <- function(v, d = 1) {
+    if (is.null(v) || length(v) == 0 || !is.finite(v)) "--" else format(round(v, d), nsmall = d)
+  }
+  cli::cli_dl(c(
+    "OUES (100%)" = fmt(x@oues, 0),
+    "OUES (90%)" = fmt(x@oues_90, 0),
+    "VE/VCO2 slope" = fmt(x@ve_vco2_slope, 1),
+    "VE/VCO2 slope (to VT2)" = fmt(x@ve_vco2_slope_vt2, 1),
+    "VE/VCO2 nadir" = fmt(x@ve_vco2_nadir, 1),
+    "Breathing reserve (%)" = fmt(x@breathing_reserve_pct, 1),
+    "HRR 1 min (bpm)" = fmt(x@hrr1_bpm, 0)
+  ))
+  invisible(x)
+}
+
+
+method(print, KineticsDiagnostics) <- function(x, ...) {
+  cli::cli_h3("VO2 Kinetics Diagnostics")
+  if (identical(x@overall_status, "pass")) {
+    cli::cli_alert_success("Overall status: PASS")
+  } else if (identical(x@overall_status, "warn")) {
+    cli::cli_alert_warning("Overall status: WARN")
+  } else {
+    cli::cli_alert_danger("Overall status: FAIL")
+  }
+  if (is.data.frame(x@checks) && nrow(x@checks) > 0) {
+    for (i in seq_len(nrow(x@checks))) {
+      row <- x@checks[i, ]
+      msg <- sprintf("%s: %s (%s)", row$check, row$status, row$detail)
+      if (row$status == "pass") {
+        cli::cli_alert_success(msg)
+      } else if (row$status == "warn") {
+        cli::cli_alert_warning(msg)
+      } else {
+        cli::cli_alert_danger(msg)
+      }
+    }
+  }
+  invisible(x)
+}
+
+
+method(print, KineticsResult) <- function(x, ...) {
+  cli::cli_h2("VO2 Kinetics ({x@model}-exponential, {x@domain} {x@transient}-transient)")
+  cli::cli_dl(c(
+    "Transitions" = as.character(x@n_transitions),
+    "Baseline VO2" = sprintf("%.1f mL/min", x@baseline_vo2),
+    "Amplitude" = sprintf("%.1f mL/min", x@amplitude),
+    "TD" = sprintf("%.1f s", x@td),
+    "Tau" = sprintf("%.1f s", x@tau),
+    "MRT" = if (!is.null(x@mrt) && is.finite(x@mrt)) sprintf("%.1f s", x@mrt) else "--",
+    "O2 deficit" = if (!is.null(x@o2_deficit) && is.finite(x@o2_deficit)) sprintf("%.0f mL", x@o2_deficit) else "--",
+    "R2" = if (!is.null(x@r_squared) && is.finite(x@r_squared)) sprintf("%.3f", x@r_squared) else "--"
+  ))
+  if (!is.null(x@amplitude_slow) && is.finite(x@amplitude_slow)) {
+    cli::cli_text("Slow component: A_s = {round(x@amplitude_slow, 1)} mL/min, TD_s = {round(x@td_slow, 1)} s, tau_s = {round(x@tau_slow, 1)} s")
+  }
+  invisible(x)
+}

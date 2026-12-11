@@ -4,7 +4,13 @@
 \alias{plot_heart_rate}
 \title{Plot Heart Rate Response}
 \usage{
-plot_heart_rate(x, x_axis = "time", show_zones = FALSE, language = "en")
+plot_heart_rate(
+  x,
+  x_axis = "time",
+  show_zones = FALSE,
+  language = "en",
+  dark = FALSE
+)
 }
 \arguments{
 \item{x}{A CpetData object}
@@ -14,6 +20,8 @@ plot_heart_rate(x, x_axis = "time", show_zones = FALSE, language = "en")
 \item{show_zones}{Show training zones based on peak HR}
 
 \item{language}{Language for labels}
+
+\item{dark}{Logical; apply dark theme (default \code{FALSE})}
 }
 \value{
 A ggplot2 object

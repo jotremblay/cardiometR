@@ -4,7 +4,13 @@
 \alias{plot_v_slope}
 \title{Plot V-Slope for Threshold Detection}
 \usage{
-plot_v_slope(x, thresholds = NULL, show_identity = TRUE, language = "en")
+plot_v_slope(
+  x,
+  thresholds = NULL,
+  show_identity = TRUE,
+  language = "en",
+  dark = FALSE
+)
 }
 \arguments{
 \item{x}{A CpetData object}
@@ -14,6 +20,8 @@ plot_v_slope(x, thresholds = NULL, show_identity = TRUE, language = "en")
 \item{show_identity}{Show identity line (slope = 1)}
 
 \item{language}{Language for labels}
+
+\item{dark}{Logical; apply dark theme (default \code{FALSE})}
 }
 \value{
 A ggplot2 object

@@ -8,7 +8,12 @@ plot_longitudinal_delta(
   current_analysis,
   prior_analysis,
   language = "en",
-  dark = FALSE
+  dark = FALSE,
+  metrics = c("vo2_peak", "map_per_kg", "ppo"),
+  use_metric_cv = TRUE,
+  cv = NULL,
+  z = 1.96,
+  include_thresholds = FALSE
 )
 }
 \arguments{
@@ -19,16 +24,28 @@ plot_longitudinal_delta(
 \item{language}{Language code.}
 
 \item{dark}{Logical; use the dark \code{theme_cardiometr_dark()} theme.}
+
+\item{metrics}{Character vector of metric keys to display.}
+
+\item{use_metric_cv}{Logical; use metric-specific CVs via
+\code{\link[=compare_cpet_analyses]{compare_cpet_analyses()}} (default \code{TRUE}).}
+
+\item{cv}{Optional named numeric vector of CV overrides.}
+
+\item{z}{Normal quantile multiplier for MDC band (default 1.96).}
+
+\item{include_thresholds}{Logical; append \code{vt1_vo2} and \code{vt2_vo2} to
+\code{metrics} when \code{TRUE} (default \code{FALSE}).}
 }
 \value{
 A ggplot2 object, or NULL when no prior test is supplied.
 }
 \description{
-Dumbbell comparator across VO2peak, MAP/kg and PPO for a current vs prior
-test. A typical-error band (+/-3 percent per Hopkins 2001) is shaded around
-the prior value; the current value is coloured as "beyond typical error"
-when the change exceeds the band, otherwise as "within noise". Returns
-\code{NULL} when \code{prior_analysis} is NULL.
+Dumbbell comparator across VO2peak, MAP/kg, PPO, and optionally ventilatory
+thresholds (VT1, VT2) for a current vs prior test. By default (\code{use_metric_cv = TRUE}), applies metric-specific minimal detectable change bands
+(\code{z * sqrt(2) * CV}: 2.5 percent for VO2peak, 1.7 percent for MAP/PPO,
+6.8 percent for VT1, 5.7 percent for VT2); set \code{use_metric_cv = FALSE} for
+a uniform +/-3 percent band. Returns \code{NULL} when \code{prior_analysis} is NULL.
 }
 \examples{
 \dontrun{

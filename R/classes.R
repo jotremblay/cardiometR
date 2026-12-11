@@ -301,6 +301,12 @@ ProtocolConfig <- new_class("ProtocolConfig",
 #' @param reference_stage Stage number at which economy was calculated
 #' @param reference_speed Speed at which economy was calculated in km/h (treadmill)
 #' @param reference_power Power at which efficiency was calculated in watts (cycling)
+#' @param delta_efficiency Optional cycling delta efficiency as percentage across
+#'   steady-state submaximal stages
+#' @param energy_cost_kcal_kg_km Optional running caloric energy cost in
+#'   kcal/kg/km
+#' @param by_stage Optional data frame of stage-by-stage economy/efficiency
+#'   metrics
 #'
 #' @return An EconomyMetrics S7 object
 #'
@@ -351,7 +357,10 @@ EconomyMetrics <- new_class("EconomyMetrics",
     ),
     reference_stage = class_numeric | NULL,
     reference_speed = class_numeric | NULL,
-    reference_power = class_numeric | NULL
+    reference_power = class_numeric | NULL,
+    delta_efficiency = new_property(NULL | class_numeric, default = NULL),
+    energy_cost_kcal_kg_km = new_property(NULL | class_numeric, default = NULL),
+    by_stage = new_property(NULL | class_data.frame, default = NULL)
   )
 )
 
@@ -457,7 +466,9 @@ CpetData <- new_class("CpetData",
     averaging_window = class_numeric | NULL,
     # NULL first in the union, so omitting it yields NULL rather than a
     # prototype report. See the note on CpetMetadata@modality.
-    import_report = new_property(NULL | CpetImportReport, default = NULL)
+    import_report = new_property(NULL | CpetImportReport, default = NULL),
+    excluded_rows = new_property(NULL | class_integer, default = NULL),
+    events = new_property(NULL | class_data.frame, default = NULL)
   ),
   validator = function(self) {
     errors <- character()
@@ -656,6 +667,193 @@ ValidationReport <- new_class("ValidationReport",
 )
 
 
+# VentilatoryIndices ---------------------------------------------------------
+
+#' Clinical and Ventilatory Indices Class
+#'
+#' @description
+#' Container for ventilatory efficiency and clinical prognostic CPET indices,
+#' including oxygen uptake efficiency slope (OUES), VE/VCO2 slope and nadir,
+#' breathing reserve, and 1-minute heart rate recovery.
+#'
+#' @param oues Whole-test OUES (mL/min per 10-fold change in VE).
+#' @param oues_90 OUES over the first 90 percent of exercise duration.
+#' @param oues_r2 Coefficient of determination for whole-test OUES.
+#' @param oues_90_r2 Coefficient of determination for 90-percent OUES.
+#' @param ve_vco2_slope Whole-test linear slope of VE vs VCO2 (L/min per L/min).
+#' @param ve_vco2_slope_vt2 Pre-VT2 linear slope of VE vs VCO2.
+#' @param ve_vco2_intercept Intercept of whole-test VE vs VCO2 regression (L/min).
+#' @param ve_vco2_nadir Minimum 30-s rolling VE/VCO2 ratio during exercise.
+#' @param ve_vco2_at_vt1 VE/VCO2 ratio at VT1.
+#' @param ve_vco2_predicted Age- and sex-predicted VE/VCO2 slope (Sun et al. 2002).
+#' @param ve_vco2_uln Upper limit of normal for VE/VCO2 slope (Sun et al. 2002).
+#' @param mvv_l_min Maximal voluntary ventilation in L/min.
+#' @param breathing_reserve_pct Breathing reserve as percentage of MVV.
+#' @param breathing_reserve_l Breathing reserve in L/min (MVV - VEpeak).
+#' @param hrr1_bpm One-minute heart rate recovery in bpm.
+#' @param peak_bf Peak 30-s rolling breathing frequency (breaths/min).
+#' @param n_points Number of exercise points used.
+#'
+#' @return A VentilatoryIndices S7 object.
+#' @usage NULL
+#'
+#' @export
+VentilatoryIndices <- new_class("VentilatoryIndices",
+  properties = list(
+    oues = new_property(NULL | class_numeric, default = NULL),
+    oues_90 = new_property(NULL | class_numeric, default = NULL),
+    oues_r2 = new_property(NULL | class_numeric, default = NULL),
+    oues_90_r2 = new_property(NULL | class_numeric, default = NULL),
+    ve_vco2_slope = new_property(NULL | class_numeric, default = NULL),
+    ve_vco2_slope_vt2 = new_property(NULL | class_numeric, default = NULL),
+    ve_vco2_intercept = new_property(NULL | class_numeric, default = NULL),
+    ve_vco2_nadir = new_property(NULL | class_numeric, default = NULL),
+    ve_vco2_at_vt1 = new_property(NULL | class_numeric, default = NULL),
+    ve_vco2_predicted = new_property(NULL | class_numeric, default = NULL),
+    ve_vco2_uln = new_property(NULL | class_numeric, default = NULL),
+    mvv_l_min = new_property(NULL | class_numeric, default = NULL),
+    breathing_reserve_pct = new_property(NULL | class_numeric, default = NULL),
+    breathing_reserve_l = new_property(NULL | class_numeric, default = NULL),
+    hrr1_bpm = new_property(NULL | class_numeric, default = NULL),
+    peak_bf = new_property(NULL | class_numeric, default = NULL),
+    n_points = new_property(NULL | class_integer, default = NULL)
+  )
+)
+
+
+# KineticsDiagnostics --------------------------------------------------------
+
+#' VO2 Kinetics Diagnostics Class
+#'
+#' @description
+#' Quality-control checks, residual tests, and per-transition consistency
+#' metrics for a VO2 kinetics model fit.
+#'
+#' @param checks Data frame of diagnostic checks (`check`, `status`, `value`,
+#'   `threshold`, `detail`).
+#' @param residuals_sd Residual standard deviation (mL/min).
+#' @param runs_test_p Wald-Wolfowitz runs test p-value on breath residuals.
+#' @param shapiro_p Shapiro-Wilk normality p-value on breath residuals.
+#' @param f_test Optional nested F-test comparing bi- vs mono-exponential fits.
+#' @param transition_summary Optional data frame of per-transition baseline,
+#'   noise SD, leave-one-out tau, and outlier flags.
+#' @param overall_status Overall diagnostic status: `"pass"`, `"warn"`, or
+#'   `"fail"`.
+#'
+#' @return A KineticsDiagnostics S7 object.
+#' @usage NULL
+#'
+#' @export
+KineticsDiagnostics <- new_class("KineticsDiagnostics",
+  properties = list(
+    checks = class_data.frame,
+    residuals_sd = new_property(NULL | class_numeric, default = NULL),
+    runs_test_p = new_property(NULL | class_numeric, default = NULL),
+    shapiro_p = new_property(NULL | class_numeric, default = NULL),
+    f_test = new_property(NULL | class_list, default = NULL),
+    transition_summary = new_property(NULL | class_data.frame, default = NULL),
+    overall_status = new_property(class_character,
+      default = "pass",
+      validator = function(value) {
+        if (length(value) > 0 && !value %in% c("pass", "warn", "fail")) {
+          return("overall_status must be 'pass', 'warn', or 'fail'")
+        }
+        NULL
+      }
+    )
+  )
+)
+
+
+# KineticsResult -------------------------------------------------------------
+
+#' VO2 Kinetics Result Class
+#'
+#' @description
+#' Container for mono-, bi-, or tri-exponential VO2 on- or off-transient
+#' kinetics modeling results.
+#'
+#' @param model Exponential model: `"mono"`, `"bi"`, or `"tri"`.
+#' @param domain Exercise intensity domain: `"moderate"`, `"heavy"`, or
+#'   `"severe"`.
+#' @param transient Transition direction: `"on"` or `"off"`.
+#' @param baseline_vo2 Pre-transition baseline VO2 (mL/min).
+#' @param amplitude Primary-phase VO2 amplitude (mL/min).
+#' @param td Primary-phase time delay (s).
+#' @param tau Primary-phase time constant (s).
+#' @param amplitude_slow Optional slow-component amplitude (mL/min).
+#' @param td_slow Optional slow-component time delay (s).
+#' @param tau_slow Optional slow-component time constant (s).
+#' @param mrt Mean response time (s).
+#' @param time_to_steady_state Time to 98 percent steady state (`td + 4 * tau`, s).
+#' @param o2_deficit Oxygen deficit (mL O2).
+#' @param gain Functional gain (`amplitude / delta_work_rate`, mL/min/W).
+#' @param slow_component Slow-component VO2 increment at end of bout (mL/min).
+#' @param r_squared Coefficient of determination on breath data.
+#' @param rmse Root-mean-square error (mL/min).
+#' @param parameters Data frame of parameter estimates, SEs, and 95 percent CIs.
+#' @param fitted_data Data frame of observed, fitted, and residual VO2 values
+#'   for both pooled breaths and ensemble-binned series.
+#' @param n_transitions Number of averaged transitions.
+#' @param phase1_length_s Excluded or modeled cardiodynamic phase I duration (s).
+#' @param diagnostics Optional [KineticsDiagnostics] S7 object.
+#'
+#' @return A KineticsResult S7 object.
+#' @usage NULL
+#'
+#' @export
+KineticsResult <- new_class("KineticsResult",
+  properties = list(
+    model = new_property(class_character,
+      default = "mono",
+      validator = function(value) {
+        if (length(value) > 0 && !value %in% c("mono", "bi", "tri")) {
+          return("model must be 'mono', 'bi', or 'tri'")
+        }
+        NULL
+      }
+    ),
+    domain = new_property(class_character,
+      default = "moderate",
+      validator = function(value) {
+        if (length(value) > 0 && !value %in% c("moderate", "heavy", "severe")) {
+          return("domain must be 'moderate', 'heavy', or 'severe'")
+        }
+        NULL
+      }
+    ),
+    transient = new_property(class_character,
+      default = "on",
+      validator = function(value) {
+        if (length(value) > 0 && !value %in% c("on", "off")) {
+          return("transient must be 'on' or 'off'")
+        }
+        NULL
+      }
+    ),
+    baseline_vo2 = class_numeric,
+    amplitude = class_numeric,
+    td = class_numeric,
+    tau = class_numeric,
+    amplitude_slow = new_property(NULL | class_numeric, default = NULL),
+    td_slow = new_property(NULL | class_numeric, default = NULL),
+    tau_slow = new_property(NULL | class_numeric, default = NULL),
+    mrt = new_property(NULL | class_numeric, default = NULL),
+    time_to_steady_state = new_property(NULL | class_numeric, default = NULL),
+    o2_deficit = new_property(NULL | class_numeric, default = NULL),
+    gain = new_property(NULL | class_numeric, default = NULL),
+    slow_component = new_property(NULL | class_numeric, default = NULL),
+    r_squared = new_property(NULL | class_numeric, default = NULL),
+    rmse = new_property(NULL | class_numeric, default = NULL),
+    parameters = class_data.frame,
+    fitted_data = class_data.frame,
+    n_transitions = new_property(class_integer, default = 1L),
+    phase1_length_s = new_property(class_numeric, default = 20),
+    diagnostics = new_property(NULL | KineticsDiagnostics, default = NULL)
+  )
+)
+
+
 # CpetAnalysis ---------------------------------------------------------------
 
 #' CPET Analysis Class
@@ -701,7 +899,8 @@ CpetAnalysis <- new_class("CpetAnalysis",
     steady_state_stages = class_data.frame | NULL,
     substrate_by_stage = class_data.frame | NULL,
     cp_fit = class_list | NULL,
-    resting = class_list | NULL
+    resting = class_list | NULL,
+    ventilatory_indices = new_property(NULL | VentilatoryIndices, default = NULL)
   )
 )
 

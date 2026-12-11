@@ -8,7 +8,8 @@ plot_ventilatory_equivalents(
   x,
   x_axis = "time",
   thresholds = NULL,
-  language = "en"
+  language = "en",
+  dark = FALSE
 )
 }
 \arguments{
@@ -19,6 +20,8 @@ plot_ventilatory_equivalents(
 \item{thresholds}{Optional Thresholds object}
 
 \item{language}{Language for labels}
+
+\item{dark}{Logical; apply dark theme (default \code{FALSE})}
 }
 \value{
 A ggplot2 object

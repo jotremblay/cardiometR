@@ -20,6 +20,7 @@ or \code{NULL} for delimited files) and \code{sheet} (the sheet actually read).
 \description{
 Every cell comes back as text. A second, typed read is kept alongside it so
 that dates in the header block survive as dates instead of Excel serial
-numbers.
+numbers. Uses magic-byte signature detection before extension dispatch so
+misnamed text files (e.g. TSV/CSV saved as \code{.xls}) are still read cleanly.
 }
 \keyword{internal}

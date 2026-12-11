@@ -4,7 +4,14 @@
 \alias{mod_thresholds_server}
 \title{Threshold Review Module Server}
 \usage{
-mod_thresholds_server(id, language, averaged_data, settings, override)
+mod_thresholds_server(
+  id,
+  language,
+  averaged_data,
+  settings,
+  override,
+  dark_mode = shiny::reactive(FALSE)
+)
 }
 \arguments{
 \item{id}{Module namespace ID.}

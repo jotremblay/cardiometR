@@ -4,7 +4,7 @@
 \alias{vt_band_layers}
 \title{Build VT shaded-band layers for a given x-axis unit}
 \usage{
-vt_band_layers(analysis, thresholds = NULL, x_unit = "vo2")
+vt_band_layers(analysis, thresholds = NULL, x_unit = "vo2", dark = FALSE)
 }
 \description{
 Returns a list of ggplot2 layers that draw shaded vertical bands for

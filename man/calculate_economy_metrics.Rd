@@ -6,7 +6,7 @@
 \usage{
 calculate_economy_metrics(
   analysis,
-  reference_stage,
+  reference_stage = NULL,
   speed_kmh = NULL,
   require_steady_state = TRUE
 )
@@ -14,7 +14,9 @@ calculate_economy_metrics(
 \arguments{
 \item{analysis}{CpetAnalysis object with stage_summary populated}
 
-\item{reference_stage}{Stage number to use for economy calculations}
+\item{reference_stage}{Stage number to use for economy calculations. When
+\code{NULL}, selects the highest steady-state stage (or middle stage when
+\code{require_steady_state = FALSE}).}
 
 \item{speed_kmh}{For treadmill tests, the speed at the reference stage in km/h.
 If NULL and stage_summary has a speed column, that will be used.}
@@ -28,14 +30,17 @@ blocks the calculation.
 }
 \description{
 Wrapper function to calculate all economy/efficiency metrics for a CpetAnalysis
-object at a user-specified reference stage.
+object at a user-specified reference stage, plus multi-stage gross efficiency,
+cycling delta efficiency, and running energy cost when eligible stages are
+available.
 }
 \details{
-For cycling tests: Calculates gross efficiency using power and VO2 at the
-reference stage.
+For cycling tests: Calculates gross efficiency at \code{reference_stage}, per-stage
+gross efficiency across all steady-state stages (\verb{@by_stage}), and delta
+efficiency (\verb{@delta_efficiency}) when at least 3 eligible stages exist.
 
-For treadmill tests: Calculates running economy using VO2/kg and speed at
-the reference stage.
+For treadmill tests: Calculates running economy (mL O2/kg/km) and energy cost
+(kcal/kg/km) at \code{reference_stage} and per stage (\verb{@by_stage}).
 
 The modality is automatically detected from the analysis protocol metadata.
 }
