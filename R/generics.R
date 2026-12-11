@@ -318,3 +318,62 @@ assess_data_quality <- new_generic("assess_data_quality", "x")
 #'
 #' @export
 assess_quality <- new_generic("assess_quality", "x")
+
+
+#' Clean Breath-by-Breath CPET Outliers
+#'
+#' Identify and optionally remove aberrant breaths outside prediction bands
+#' from a [CpetData] object.
+#'
+#' @param x A [CpetData] object.
+#' @param ... Additional arguments passed to methods (`method`, `sd_threshold`,
+#'   `window_breaths`, `keep_early_s`, `onset_s`, `remove`, `excluded_rows`).
+#'
+#' @return A [CpetData] object with outliers removed (when `remove = TRUE`) or
+#'   flagged in `@breaths`, and excluded indices recorded in `@excluded_rows`.
+#'
+#' @export
+clean_breaths <- new_generic("clean_breaths", "x")
+
+
+#' Interpolate CPET Data onto a Uniform Time Grid
+#'
+#' Remove flagged outliers (if present) and linearly interpolate breath-by-breath
+#' signals onto a uniform second-by-second grid.
+#'
+#' @param x A [CpetData] object.
+#' @param ... Additional arguments passed to methods (`interval_s`,
+#'   `exclude_outliers`).
+#'
+#' @return A [CpetData] object sampled on a uniform time grid.
+#'
+#' @export
+interpolate_breaths <- new_generic("interpolate_breaths", "x")
+
+
+#' Compute Clinical and Ventilatory Indices
+#'
+#' Calculate OUES, VE/VCO2 slope and nadir, breathing reserve, and 1-minute
+#' heart rate recovery from CPET data.
+#'
+#' @param x A [CpetData] or [CpetAnalysis] object.
+#' @param ... Additional arguments passed to methods.
+#'
+#' @return A [VentilatoryIndices] S7 object.
+#'
+#' @export
+compute_ventilatory_indices <- new_generic("compute_ventilatory_indices", "x")
+
+
+#' Analyze VO2 Kinetics
+#'
+#' Fit mono-, bi-, or tri-exponential models to single or multi-transition
+#' square-wave CPET responses.
+#'
+#' @param x A [CpetData] object or a list of [CpetData] transition objects.
+#' @param ... Additional arguments passed to methods.
+#'
+#' @return A [KineticsResult] S7 object.
+#'
+#' @export
+analyze_kinetics <- new_generic("analyze_kinetics", "x")

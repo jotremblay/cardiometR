@@ -139,6 +139,17 @@ import_cpet_file <- function(file, format = NULL, sheet = NULL,
     scan_label_block(raw$grid, raw$typed, dialect),
     raw$grid, raw$typed, dialect, location = location
   )
+  header_block <- extract_env_medians(
+    header_block = header_block,
+    grid = raw$grid,
+    location = location
+  )
+
+  events <- extract_events_table(
+    breaths = breaths,
+    grid = raw$grid,
+    location = location
+  )
 
   participant <- build_participant(header_block, dialect)
   metadata <- build_metadata(header_block, dialect, device_label = dialect$label)
@@ -171,7 +182,8 @@ import_cpet_file <- function(file, format = NULL, sheet = NULL,
     stages = NULL,
     is_averaged = breath_type$is_averaged,
     averaging_window = breath_type$averaging_window,
-    import_report = report
+    import_report = report,
+    events = events
   )
 
   list(data = data, report = report)
@@ -190,11 +202,17 @@ import_cpet_file <- function(file, format = NULL, sheet = NULL,
 #'
 #' @keywords internal
 detect_cpet_format <- function(file, sheet = NULL, format = NULL) {
+  sig <- detect_file_signature(file)
   extension <- tolower(tools::file_ext(file))
+  eff_extension <- if (identical(sig, "delimited") && extension %in% c("xlsx", "xls")) {
+    "csv"
+  } else {
+    extension
+  }
 
   read_with <- function(dialect) {
     target <- sheet
-    if (is.null(target) && extension %in% c("xlsx", "xls") &&
+    if (is.null(target) && sig %in% c("xlsx", "xls") &&
         length(dialect$sheet) > 0) {
       available <- readxl::excel_sheets(file)
       preferred <- unlist(dialect$sheet)
@@ -217,7 +235,7 @@ detect_cpet_format <- function(file, sheet = NULL, format = NULL) {
     cli::cli_abort("No import formats are installed.")
   }
 
-  sheet_names <- if (extension %in% c("xlsx", "xls")) {
+  sheet_names <- if (sig %in% c("xlsx", "xls")) {
     tryCatch(readxl::excel_sheets(file), error = function(e) character())
   } else {
     character()
@@ -230,10 +248,10 @@ detect_cpet_format <- function(file, sheet = NULL, format = NULL) {
     if (is.null(raw)) next
 
     header_candidates <- as.character(
-      raw$grid[seq_len(min(5L, nrow(raw$grid))), , drop = FALSE]
+      raw$grid[seq_len(min(25L, nrow(raw$grid))), , drop = FALSE]
     )
     scored <- score_dialect(dialect, list(
-      extension = extension,
+      extension = eff_extension,
       sheet_names = sheet_names,
       grid = raw$grid,
       header_candidates = header_candidates
@@ -314,8 +332,22 @@ extract_breaths <- function(grid, location, resolved, declared_units,
     )
     converted <- convert_unit(numeric_values, target,
                               from = resolution$unit, source = resolution$source)
+    col_vals <- converted$values
 
-    values[[target]] <- converted$values
+    if (identical(target, "time_s")) {
+      hmin_fix <- repair_excel_hmin_time(col_vals)
+      col_vals <- hmin_fix$time_s
+      if (!is.null(hmin_fix$warning)) {
+        warnings <- c(warnings, hmin_fix$warning)
+      }
+      acc_fix <- accumulate_restarted_time(col_vals)
+      col_vals <- acc_fix$time_s
+      if (!is.null(acc_fix$warning)) {
+        warnings <- c(warnings, acc_fix$warning)
+      }
+    }
+
+    values[[target]] <- col_vals
     if (!is.na(resolution$note)) {
       warnings <- c(warnings, resolution$note)
     }
@@ -400,7 +432,8 @@ resolve_unit <- function(values, canonical, declared, inline, dialect,
 
   guess <- infer_unit_from_magnitude(values, canonical)
 
-  if (identical(canonical, "time_s") && identical(guess$unit, "day")) {
+  if (identical(canonical, "time_s") && identical(guess$unit, "day") &&
+      (is.na(stated) || identical(stated, "s"))) {
     return(list(unit = "day", source = "heuristic", note = none))
   }
 
@@ -642,4 +675,119 @@ detect_data_type <- function(breaths) {
   } else {
     list(is_averaged = FALSE, averaging_window = NULL)
   }
+}
+
+
+#' Extract Environmental Condition Medians From Breath Columns
+#'
+#' @keywords internal
+extract_env_medians <- function(header_block, grid, location) {
+  headers <- trimws(as.character(grid[location$header_row, location$data_cols]))
+  keys <- norm_key(split_header(headers)$base)
+  rows <- seq.int(location$data_row, nrow(grid))
+
+  specs <- list(
+    temperature_c = list(
+      aliases = c("ambtemp", "tempamb", "ambienttemperature", "temperatureambiante"),
+      range = c(10, 40)
+    ),
+    pressure_mmhg = list(
+      aliases = c("pb", "analyzpress", "pressanalyseur", "pamb", "barometricpressure", "pressionbarometrique"),
+      range = c(600, 900)
+    ),
+    humidity_pct = list(
+      aliases = c("rhamb", "hramb", "ambientrelativehumidity", "humiditeambiante"),
+      range = c(0, 100)
+    )
+  )
+
+  for (field in names(specs)) {
+    if (!is.null(header_block$values[[field]])) next
+    hit <- which(keys %in% specs[[field]]$aliases)
+    if (length(hit) == 0L) next
+    col_idx <- location$data_cols[hit[1L]]
+    vals <- as_numeric_loose(grid[rows, col_idx])
+    vals <- vals[is.finite(vals)]
+    if (length(vals) == 0L) next
+    med <- stats::median(vals)
+    if (identical(field, "pressure_mmhg")) {
+      if (med > 900 && med <= 1200) med <- med * 0.7500617
+      else if (med >= 80 && med <= 120) med <- med * 7.500617
+    }
+    rng <- specs[[field]]$range
+    if (is.finite(med) && med >= rng[1L] && med <= rng[2L]) {
+      header_block$values[[field]] <- med
+      header_block$provenance <- rbind(
+        header_block$provenance,
+        data.frame(
+          field = field,
+          label = headers[hit[1L]],
+          row = location$data_row,
+          col = col_idx,
+          source = "tabular_median",
+          stringsAsFactors = FALSE
+        )
+      )
+    }
+  }
+  header_block
+}
+
+
+#' Extract Inline and Post-Table Event Markers
+#'
+#' @keywords internal
+extract_events_table <- function(breaths, grid, location) {
+  ev_list <- list()
+
+  if ("marker" %in% names(breaths) && "time_s" %in% names(breaths)) {
+    m_txt <- trimws(as.character(breaths$marker))
+    keep <- !is.na(m_txt) & nzchar(m_txt) & !m_txt %in% c("-", "--", "---") & is.finite(breaths$time_s)
+    if (any(keep)) {
+      ev_list[[length(ev_list) + 1L]] <- tibble::tibble(
+        time_s = breaths$time_s[keep],
+        label = m_txt[keep],
+        source = "inline"
+      )
+    }
+  }
+
+  # Check rows after the main numeric data block for post-table event logs
+  if (nrow(grid) > location$data_row) {
+    tail_rows <- seq.int(location$data_row, nrow(grid))
+    block <- grid[tail_rows, location$data_cols, drop = FALSE]
+    non_empty_counts <- apply(block, 1L, function(r) sum(!is.na(r) & nzchar(trimws(r))))
+    numeric_counts <- apply(block, 1L, function(r) {
+      v <- trimws(r)
+      v <- v[!is.na(v) & nzchar(v)]
+      if (length(v) == 0L) return(0L)
+      sum(!is.na(suppressWarnings(as_numeric_loose(v))))
+    })
+    # Identify a trailing section where sparse rows carry timestamp + text event
+    max_num <- max(numeric_counts, 0L)
+    if (max_num >= 3L) {
+      last_data_pos <- max(which(numeric_counts >= max(3L, floor(max_num * 0.5))))
+      if (last_data_pos < length(tail_rows)) {
+        post_idx <- seq.int(last_data_pos + 1L, length(tail_rows))
+        for (idx in post_idx) {
+          cells <- trimws(as.character(block[idx, ]))
+          cells <- cells[!is.na(cells) & nzchar(cells)]
+          if (length(cells) < 2L) next
+          t_try <- suppressWarnings(as_seconds(cells[1L]))
+          if (is.finite(t_try)) {
+            ev_list[[length(ev_list) + 1L]] <- tibble::tibble(
+              time_s = as.numeric(t_try),
+              label = paste(cells[-1L], collapse = " | "),
+              source = "post_table"
+            )
+          }
+        }
+      }
+    }
+  }
+
+  if (length(ev_list) == 0L) {
+    return(NULL)
+  }
+  dplyr::bind_rows(ev_list)
 }

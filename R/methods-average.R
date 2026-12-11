@@ -19,17 +19,25 @@ get_numeric_cols <- function(df, exclude = NULL) {
 method(average, CpetData) <- function(x,
                                        method = c("time", "breath", "rolling"),
                                        window = 30,
+                                       bin_align = c("floor", "round", "ceiling"),
+                                       exclude_outliers = TRUE,
                                        ...) {
   method <- match.arg(method)
+  bin_align <- match.arg(bin_align)
 
   if (isTRUE(x@is_averaged)) {
     cli::cli_warn("Data is already averaged (window: {x@averaging_window}s). Re-averaging.")
   }
 
+  breaths_in <- x@breaths
+  if (isTRUE(exclude_outliers) && "outlier" %in% names(breaths_in)) {
+    breaths_in <- breaths_in[is.na(breaths_in$outlier) | !breaths_in$outlier, , drop = FALSE]
+  }
+
   averaged_breaths <- switch(method,
-    time = average_by_time(x@breaths, window),
-    breath = average_by_breath(x@breaths, window),
-    rolling = average_rolling(x@breaths, window)
+    time = average_by_time(breaths_in, window, bin_align = bin_align),
+    breath = average_by_breath(breaths_in, window),
+    rolling = average_rolling(breaths_in, window)
   )
 
   # Return new CpetData with averaged data
@@ -40,7 +48,89 @@ method(average, CpetData) <- function(x,
     stages = x@stages,
     is_averaged = TRUE,
     averaging_window = window,
-    import_report = x@import_report
+    import_report = x@import_report,
+    excluded_rows = x@excluded_rows,
+    events = x@events
+  )
+}
+
+
+#' @name average
+#' @rdname average
+#' @export
+#' @usage NULL
+method(average, S7::class_list) <- function(x,
+                                            method = c("ensemble"),
+                                            onset_s = NULL,
+                                            interval_s = 1,
+                                            clean = FALSE,
+                                            sd_threshold = 3,
+                                            ...) {
+  method <- match.arg(method)
+  if (length(x) == 0L || !all(vapply(x, function(el) S7::S7_inherits(el, CpetData), logical(1)))) {
+    cli::cli_abort("{.arg x} must be a non-empty list of {.cls CpetData} objects.")
+  }
+
+  n_tr <- length(x)
+  onsets <- if (is.null(onset_s)) {
+    vapply(x, function(tr_obj) infer_transition_onset(tr_obj@breaths), numeric(1))
+  } else if (length(onset_s) == 1L) {
+    rep(as.numeric(onset_s), n_tr)
+  } else if (length(onset_s) == n_tr) {
+    as.numeric(onset_s)
+  } else {
+    cli::cli_abort("{.arg onset_s} must be NULL, length 1, or match {.code length(x)}.")
+  }
+
+  interp_list <- lapply(seq_len(n_tr), function(i) {
+    tr_obj <- x[[i]]
+    if (isTRUE(clean)) {
+      tr_obj <- clean_breaths(tr_obj, method = "model", sd_threshold = sd_threshold,
+                              onset_s = onsets[[i]], remove = TRUE)
+    }
+    df <- tr_obj@breaths
+    df$time_s <- df$time_s - onsets[[i]]
+    # Ensure strictly non-decreasing time_s after alignment
+    df <- df[order(df$time_s), , drop = FALSE]
+    shifted <- CpetData(
+      participant = tr_obj@participant,
+      metadata = tr_obj@metadata,
+      breaths = df,
+      is_averaged = tr_obj@is_averaged,
+      averaging_window = tr_obj@averaging_window
+    )
+    interpolate_breaths(shifted, interval_s = interval_s)@breaths
+  })
+
+  # Align over overlapping time grid across transitions
+  min_t <- max(vapply(interp_list, function(d) min(d$time_s, na.rm = TRUE), numeric(1)))
+  max_t <- min(vapply(interp_list, function(d) max(d$time_s, na.rm = TRUE), numeric(1)))
+
+  combined <- dplyr::bind_rows(interp_list)
+  if (is.finite(min_t) && is.finite(max_t) && max_t > min_t) {
+    combined <- combined |> dplyr::filter(.data$time_s >= min_t, .data$time_s <= max_t)
+  }
+
+  num_cols <- get_numeric_cols(combined, "time_s")
+  char_cols <- names(combined)[vapply(combined, is.character, logical(1))]
+
+  ensemble_df <- combined |>
+    dplyr::group_by(.data$time_s) |>
+    dplyr::summarise(
+      dplyr::across(dplyr::all_of(num_cols), ~ mean(.x, na.rm = TRUE)),
+      dplyr::across(dplyr::all_of(char_cols), ~ dplyr::first(stats::na.omit(.x))),
+      n_transitions = dplyr::n(),
+      .groups = "drop"
+    ) |>
+    dplyr::arrange(.data$time_s)
+
+  first_obj <- x[[1L]]
+  CpetData(
+    participant = first_obj@participant,
+    metadata = first_obj@metadata,
+    breaths = ensemble_df,
+    is_averaged = TRUE,
+    averaging_window = interval_s
   )
 }
 
@@ -53,11 +143,16 @@ method(average, CpetData) <- function(x,
 #' @param window Window size in seconds
 #' @return Averaged tibble with one row per time window
 #' @keywords internal
-average_by_time <- function(breaths, window) {
+average_by_time <- function(breaths, window, bin_align = c("floor", "round", "ceiling")) {
+  bin_align <- match.arg(bin_align)
   # Create time bins
   breaths <- breaths |>
     dplyr::mutate(
-      time_bin = floor(time_s / window) * window + window / 2
+      time_bin = switch(bin_align,
+        floor = floor(time_s / window) * window + window / 2,
+        round = round(time_s / window) * window,
+        ceiling = ceiling(time_s / window) * window
+      )
     )
 
   numeric_cols <- get_numeric_cols(breaths, c("time_s", "time_bin"))

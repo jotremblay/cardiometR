@@ -6,11 +6,30 @@
 # looking for the row that contains the most recognisable variable names.
 
 
+#' Detect File Format From Magic Bytes
+#'
+#' @param file Path to the file.
+#' @return `"xlsx"`, `"xls"`, or `"delimited"`.
+#' @keywords internal
+detect_file_signature <- function(file) {
+  hdr <- tryCatch(readBin(file, what = "raw", n = 8L), error = function(e) raw())
+  if (length(hdr) >= 4L && identical(hdr[1:4], as.raw(c(0x50, 0x4b, 0x03, 0x04)))) {
+    return("xlsx")
+  }
+  if (length(hdr) >= 8L &&
+      identical(hdr[1:8], as.raw(c(0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1)))) {
+    return("xls")
+  }
+  "delimited"
+}
+
+
 #' Read a spreadsheet or delimited file into a character grid
 #'
 #' Every cell comes back as text. A second, typed read is kept alongside it so
 #' that dates in the header block survive as dates instead of Excel serial
-#' numbers.
+#' numbers. Uses magic-byte signature detection before extension dispatch so
+#' misnamed text files (e.g. TSV/CSV saved as `.xls`) are still read cleanly.
 #'
 #' @param file Path to the file.
 #' @param sheet Sheet name or index for spreadsheets. `NULL` reads the first.
@@ -21,9 +40,8 @@
 #'
 #' @keywords internal
 read_raw_grid <- function(file, sheet = NULL, n_max = Inf) {
-  extension <- tolower(tools::file_ext(file))
-
-  if (extension %in% c("xlsx", "xls")) {
+  sig <- detect_file_signature(file)
+  if (sig %in% c("xlsx", "xls")) {
     return(read_raw_grid_excel(file, sheet = sheet, n_max = n_max))
   }
   read_raw_grid_delimited(file, n_max = n_max)

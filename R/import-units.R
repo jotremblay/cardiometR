@@ -332,3 +332,82 @@ as_numeric_loose <- function(x) {
   text <- gsub(",", "", text, fixed = TRUE)
   suppressWarnings(as.numeric(text))
 }
+
+
+#' Repair Excel min:sec Values Mis-Entered as h:min
+#'
+#' @description
+#' When a spreadsheet stores `"mm:ss"` values as Excel time-of-day `"hh:mm:00"`,
+#' converting to seconds produces a 60x inflation (e.g. 45-400 s per breath
+#' and total test > 2 h). Detects that signature and divides by 60.
+#'
+#' @param time_s Numeric vector of times in seconds.
+#' @return A list with `time_s` and optional `warning` string (`NULL` if
+#'   unchanged).
+#' @keywords internal
+repair_excel_hmin_time <- function(time_s) {
+  fin <- time_s[is.finite(time_s)]
+  if (length(fin) <= 30L) {
+    return(list(time_s = time_s, warning = NULL))
+  }
+  pos_dt <- diff(fin)
+  pos_dt <- pos_dt[pos_dt > 0]
+  if (length(pos_dt) < 10L) {
+    return(list(time_s = time_s, warning = NULL))
+  }
+  med_dt <- stats::median(pos_dt)
+  if (max(fin) > 7200 && med_dt >= 45 && med_dt <= 400) {
+    return(list(
+      time_s = time_s / 60,
+      warning = "Time column appeared 60x inflated (Excel min:sec stored as h:min); divided by 60."
+    ))
+  }
+  list(time_s = time_s, warning = NULL)
+}
+
+
+#' Accumulate Phase-Restarted Clocks
+#'
+#' @description
+#' Some carts reset the elapsed-time clock back to 0 when transitioning between
+#' rest, exercise, and recovery phases. Detects backward clock drops (`dt < -1`
+#' s) and accumulates offsets so `time_s` remains monotonically increasing.
+#'
+#' @param time_s Numeric vector of times in seconds.
+#' @return A list with `time_s` and optional `warning` string (`NULL` if no
+#'   resets occurred).
+#' @keywords internal
+accumulate_restarted_time <- function(time_s) {
+  n <- length(time_s)
+  if (n < 3L) {
+    return(list(time_s = time_s, warning = NULL))
+  }
+
+  out <- time_s
+  fin_idx <- which(is.finite(out))
+  if (length(fin_idx) < 3L) {
+    return(list(time_s = time_s, warning = NULL))
+  }
+
+  pos_dt <- diff(out[fin_idx])
+  pos_dt <- pos_dt[pos_dt > 0 & pos_dt < 60]
+  step_pad <- if (length(pos_dt) > 0L) stats::median(pos_dt) else 2
+
+  n_resets <- 0L
+  for (k in seq.int(2L, length(fin_idx))) {
+    i_prev <- fin_idx[k - 1L]
+    i_curr <- fin_idx[k]
+    if (out[i_curr] < out[i_prev] - 1) {
+      n_resets <- n_resets + 1L
+      shift <- out[i_prev] + step_pad - out[i_curr]
+      rest_idx <- fin_idx[k:length(fin_idx)]
+      out[rest_idx] <- out[rest_idx] + shift
+    }
+  }
+
+  warn <- if (n_resets > 0L) {
+    sprintf("Detected %d clock reset(s) in time column; accumulated elapsed time across phases.", n_resets)
+  } else NULL
+
+  list(time_s = out, warning = warn)
+}

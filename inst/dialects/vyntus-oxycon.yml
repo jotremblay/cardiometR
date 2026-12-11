@@ -1,0 +1,31 @@
+# Vyaire Vyntus / Jaeger Oxycon CPET exports.
+
+version: 1
+name: vyntus
+label: "Vyaire Vyntus / Jaeger Oxycon"
+extends: _core
+extensions: [xlsx, xls, csv, txt]
+
+detect:
+  - where: header
+    matches: "(?i)vyntus|oxycon|sentrysuite|vyaire|jaeger"
+    weight: 8
+  - where: header
+    matches: "^(EQO2|EQCO2)$"
+    weight: 5
+
+layout:
+  header_block:
+    label_cols: [1, 3, 5]
+    max_rows: 25
+  data:
+    first_col_hint: 1
+    max_scan_rows: 35
+
+aliases:
+  vo2_ml: ["v'o2"]
+  vco2_ml: ["v'co2"]
+  ve_l: ["v'e"]
+  ve_vo2: ["eqo2"]
+  ve_vco2: ["eqco2"]
+  power_w: ["wr"]

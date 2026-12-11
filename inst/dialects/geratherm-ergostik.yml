@@ -1,0 +1,23 @@
+# Geratherm Ergostik / Blue Cherry CPET exports.
+
+version: 1
+name: geratherm
+label: "Geratherm Ergostik / Blue Cherry"
+extends: _core
+extensions: [xlsx, xls, csv, txt]
+
+detect:
+  - where: header
+    matches: "(?i)geratherm|ergostik|blue ?cherry"
+    weight: 8
+
+layout:
+  header_block:
+    label_cols: [1, 3, 5]
+    max_rows: 25
+  data:
+    first_col_hint: 1
+    max_scan_rows: 35
+
+aliases:
+  bf: ["af"]
