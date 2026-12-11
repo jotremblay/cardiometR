@@ -22,6 +22,19 @@ mod_report_ui <- function(id, language = "en") {
         )
       ),
       bslib::card_body(
+        shiny::selectInput(
+          ns("report_template"),
+          label = tr("report_template", language),
+          choices = stats::setNames(
+            c("standard", "udem_plain"),
+            c(
+              tr("template_standard", language),
+              tr("template_udem_plain", language)
+            )
+          ),
+          selected = "standard"
+        ),
+
         shiny::textInput(
           ns("institution"),
           label = tr("institution", language),
@@ -284,6 +297,21 @@ mod_report_server <- function(id, language, analysis, settings = shiny::reactive
         ),
         selected = selected_logo
       )
+
+      selected_tpl <- input$report_template %||% "standard"
+      shiny::updateSelectInput(
+        session,
+        "report_template",
+        label = tr("report_template", lang),
+        choices = stats::setNames(
+          c("standard", "udem_plain"),
+          c(
+            tr("template_standard", lang),
+            tr("template_udem_plain", lang)
+          )
+        ),
+        selected = selected_tpl
+      )
     })
 
     # Build ReportConfig from inputs
@@ -426,20 +454,60 @@ mod_report_server <- function(id, language, analysis, settings = shiny::reactive
           }
         ),
 
-        # The two figures the report leads with.
-        shiny::div(
-          class = "preview-plot-row",
+        # The two figures or plain-language definitions table, depending on template.
+        if (identical(input$report_template %||% "standard", "udem_plain")) {
           shiny::div(
-            class = "preview-plot",
-            shiny::div(class = "preview-plot-title", tr("plot_vslope", lang)),
-            shiny::plotOutput(ns("preview_plot_vslope"), height = "250px")
-          ),
-          shiny::div(
-            class = "preview-plot",
-            shiny::div(class = "preview-plot-title", tr("plot_predicted", lang)),
-            shiny::plotOutput(ns("preview_plot_predicted"), height = "250px")
+            class = "mt-3 pt-3 border-top",
+            shiny::tags$strong(tr("definitions_section", lang)),
+            shiny::tags$table(
+              class = "table table-sm mt-2 mb-1 small",
+              shiny::tags$thead(shiny::tags$tr(
+                shiny::tags$th("Terme"),
+                shiny::tags$th("D\u00e9finition")
+              )),
+              shiny::tags$tbody(
+                shiny::tags$tr(
+                  shiny::tags$td(shiny::tags$strong("Aptitude a\u00e9robie (VO2max / VO2pic)")),
+                  shiny::tags$td("Quantit\u00e9 maximale d'oxyg\u00e8ne utilis\u00e9e par minute par kilo (mL/kg/min). VO2max refl\u00e8te un plateau ; VO2pic est la valeur maximale mesur\u00e9e sans plateau.")
+                ),
+                shiny::tags$tr(
+                  shiny::tags$td(shiny::tags$strong("Puissance maximale relative")),
+                  shiny::tags$td("Puissance maximale atteinte rapport\u00e9e au poids corporel (W/kg).")
+                ),
+                shiny::tags$tr(
+                  shiny::tags$td(shiny::tags$strong("VE (ventilation)")),
+                  shiny::tags$td("Volume d'air ventil\u00e9 en une minute (L/min).")
+                ),
+                shiny::tags$tr(
+                  shiny::tags$td(shiny::tags$strong("RER (quotient d'\u00e9change respiratoire)")),
+                  shiny::tags$td("Rapport VCO2 / VO2 : ~0,7 pour les graisses, ~1,0 pour les glucides, > 1,10 \u00e0 l'effort maximal.")
+                ),
+                shiny::tags$tr(
+                  shiny::tags$td(shiny::tags$strong("Deuxi\u00e8me seuil ventilatoire (SV2)")),
+                  shiny::tags$td("Intensit\u00e9 au-del\u00e0 de laquelle la ventilation augmente de fa\u00e7on disproportionn\u00e9e par rapport au CO2.")
+                )
+              )
+            ),
+            shiny::tags$small(
+              class = "text-muted d-block",
+              "D\u00e9finitions adapt\u00e9es du glossaire de Thibault, Institut national du sport du Qu\u00e9bec."
+            )
           )
-        ),
+        } else {
+          shiny::div(
+            class = "preview-plot-row",
+            shiny::div(
+              class = "preview-plot",
+              shiny::div(class = "preview-plot-title", tr("plot_vslope", lang)),
+              shiny::plotOutput(ns("preview_plot_vslope"), height = "250px")
+            ),
+            shiny::div(
+              class = "preview-plot",
+              shiny::div(class = "preview-plot-title", tr("plot_predicted", lang)),
+              shiny::plotOutput(ns("preview_plot_predicted"), height = "250px")
+            )
+          )
+        },
 
         # Thresholds if available
         if (!is.null(a@thresholds) && !is.null(a@thresholds@vt1_vo2) && !is.na(a@thresholds@vt1_vo2)) {
@@ -552,10 +620,28 @@ mod_report_server <- function(id, language, analysis, settings = shiny::reactive
 
             tryCatch({
               s <- settings()
+              cfg <- report_config()
+              if (identical(input$report_template %||% "standard", "udem_plain")) {
+                tpl_udem <- build_udem_plain_template(
+                  a,
+                  athlete_sport = s$athlete_sport,
+                  athlete_level = s$athlete_level %||% "recreational"
+                )
+                on.exit(unlink(tpl_udem), add = TRUE)
+                cfg <- ReportConfig(
+                  language = "fr",
+                  institution = cfg@institution,
+                  lab_name = cfg@lab_name,
+                  lab_url = cfg@lab_url,
+                  logo_path = cfg@logo_path,
+                  technician = cfg@technician,
+                  template = tpl_udem
+                )
+              }
               generate_report(
                 analysis = a,
                 output_file = file,
-                config = report_config(),
+                config = cfg,
                 include_graphs = TRUE,
                 athlete_sport = s$athlete_sport,
                 athlete_level = s$athlete_level %||% "recreational",

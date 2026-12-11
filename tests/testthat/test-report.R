@@ -718,3 +718,26 @@ test_that("the averaging label shows the analysis window, not the file's samplin
   expect_match(txt, "30 s")
   expect_no_match(txt, "10 s")
 })
+
+test_that("build_udem_plain_template interpolates placeholders cleanly and compiles", {
+  analysis <- create_test_analysis()
+  analysis@map_watts <- 280
+  analysis@ppo_watts <- 300
+  analysis@map_per_kg <- 300 / 70
+  analysis@thresholds <- Thresholds(
+    vt1_vo2 = 1800, vt1_hr = 140, vt1_power = 175,
+    vt2_vo2 = 2500, vt2_hr = 170, vt2_power = 245,
+    confidence = "moderate"
+  )
+
+  tpl <- build_udem_plain_template(analysis)
+  on.exit(unlink(tpl), add = TRUE)
+  expect_true(file.exists(tpl))
+
+  content <- paste(readLines(tpl, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+  expect_false(grepl("%%COMPARAISON%%", content, fixed = TRUE))
+  expect_false(grepl("%%VT1ROW%%", content, fixed = TRUE))
+  expect_false(grepl("%%VT2ROW%%", content, fixed = TRUE))
+  expect_match(content, "SV1", fixed = TRUE)
+  expect_match(content, "SV2", fixed = TRUE)
+})

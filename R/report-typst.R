@@ -725,3 +725,180 @@ build_analysis_params_block <- function(analysis, config, labels,
     analysis_params_content = paste(cells, collapse = ",\n    ")
   )
 }
+
+
+#' Build Interpolated UdeM Plain-Language Typst Template
+#'
+#' @description
+#' Prepares a temporary copy of `inst/report-examples/udem/cpet_report_udem.typ`
+#' populated with native Typst normative range bars (`%%COMPARAISON%%`) and
+#' threshold table rows (`%%VT1ROW%%`, `%%VT2ROW%%`) for direct PDF compilation
+#' via [generate_report()].
+#'
+#' @param analysis A [CpetAnalysis] object.
+#' @param athlete_sport Optional sport stratum for [get_normative_data()].
+#' @param athlete_level Competitive level (`"recreational"`, `"competitive"`, `"elite"`).
+#'
+#' @return Path to the temporary `.typ` template file.
+#'
+#' @keywords internal
+build_udem_plain_template <- function(analysis,
+                                      athlete_sport = NULL,
+                                      athlete_level = "recreational") {
+  tpl <- system.file("report-examples", "udem", "cpet_report_udem.typ",
+                     package = "cardiometR")
+  if (!nzchar(tpl) || !file.exists(tpl)) {
+    cli::cli_abort("UdeM plain-language Typst template not found.")
+  }
+
+  p <- analysis@data@participant
+  wt <- tryCatch(p@weight_kg, error = function(e) NA_real_)
+  age_int <- tryCatch(as.integer(round(p@age)), error = function(e) 35L)
+  modality <- tryCatch(analysis@protocol_config@modality, error = function(e) "cycling")
+  sport_use <- if (is.null(athlete_sport) || !nzchar(athlete_sport) ||
+                   identical(athlete_sport, "general")) {
+    default_sport_for_modality(modality %||% "cycling")
+  } else {
+    athlete_sport
+  }
+
+  st <- tryCatch(
+    get_normative_data(
+      sport = sport_use,
+      level = athlete_level %||% "recreational",
+      sex = as.character(p@sex),
+      age = age_int
+    ),
+    error = function(e) NULL
+  )
+
+  comparison_txt <- ""
+  if (!is.null(st)) {
+    rows <- list()
+    vo2_kg <- tryCatch(analysis@peaks@vo2_kg_peak, error = function(e) NA_real_)
+    if (is.finite(vo2_kg) && is.finite(st$vo2max_low) &&
+        is.finite(st$vo2max_high) && is.finite(st$vo2max_typical)) {
+      rows[[length(rows) + 1L]] <- list(
+        "Aptitude a\u00e9robie (VO#sub[2]max / VO#sub[2]pic)",
+        vo2_kg, st$vo2max_low, st$vo2max_high, st$vo2max_typical, "mL/kg/min", 1L
+      )
+    }
+    map_kg <- tryCatch(analysis@map_per_kg, error = function(e) NA_real_)
+    if (is.finite(map_kg) && is.finite(st$map_per_kg_low) &&
+        is.finite(st$map_per_kg_high) && is.finite(st$map_per_kg_typical)) {
+      rows[[length(rows) + 1L]] <- list(
+        "Puissance maximale relative",
+        map_kg, st$map_per_kg_low, st$map_per_kg_high, st$map_per_kg_typical, "W/kg", 2L
+      )
+    }
+    ppo <- tryCatch(analysis@ppo_watts, error = function(e) NA_real_)
+    if (is.finite(ppo) && is.finite(wt) && wt > 0 && is.finite(st$map_per_kg_low) &&
+        is.finite(st$map_per_kg_high) && is.finite(st$map_per_kg_typical)) {
+      rows[[length(rows) + 1L]] <- list(
+        "Puissance maximale",
+        ppo, st$map_per_kg_low * wt, st$map_per_kg_high * wt, st$map_per_kg_typical * wt, "W", 0L
+      )
+    }
+    ge <- tryCatch(analysis@economy_metrics@gross_efficiency, error = function(e) numeric(0))
+    if (length(ge) == 1L && is.finite(ge) && is.finite(st$efficiency_low) &&
+        is.finite(st$efficiency_high) && is.finite(st$efficiency_typical)) {
+      rows[[length(rows) + 1L]] <- list(
+        "Efficacit\u00e9 brute",
+        ge, st$efficiency_low, st$efficiency_high, st$efficiency_typical, "%", 1L
+      )
+    }
+
+    if (length(rows) > 0L) {
+      one_bar <- function(r) {
+        v <- r[[2]]; lo <- r[[3]]; hi <- r[[4]]; mu <- r[[5]]; dec <- r[[7]]
+        ax_lo <- max(0, min(lo, v) * 0.8)
+        ax_hi <- max(hi, v) * 1.08
+        pc <- function(x) round(100 * (x - ax_lo) / (ax_hi - ax_lo), 1)
+        fmt <- function(x) formatC(x, format = "f", digits = dec, decimal.mark = ",")
+        status <- if (v > hi) {
+          "Au-dessus de la plage du groupe"
+        } else if (v < lo) {
+          "En dessous de la plage du groupe"
+        } else {
+          "Dans la plage habituelle"
+        }
+        sprintf(
+          paste0(
+            "#block(breakable: false, width: 100%%, above: 1.4mm)[\n",
+            "  #grid(columns: (40mm, 1fr, 38mm), column-gutter: 3mm, align: horizon,\n",
+            "    text(size: 8.5pt, weight: 600)[%s],\n",
+            "    box(width: 100%%, height: 7mm)[\n",
+            "      #place(top + left, dy: 2.6mm, rect(width: 100%%, height: 1.8mm, fill: rule_hair, radius: 1mm))\n",
+            "      #place(top + left, dx: %s%%, dy: 1.8mm, rect(width: %s%%, height: 3.4mm, fill: rgb(\"#c3c6cb\"), radius: 0.6mm))\n",
+            "      #place(top + left, dx: %s%%, dy: 1.2mm, rect(width: 0.5mm, height: 4.6mm, fill: rgb(\"#6b7078\")))\n",
+            "      #place(top + left, dx: %s%%, dy: 0.3mm, move(dx: -0.5mm, rect(width: 1mm, height: 6.4mm, fill: rgb(\"#D62839\"), radius: 0.4mm)))\n",
+            "    ],\n",
+            "    [#text(size: 10pt, weight: 700, fill: rgb(\"#D62839\"))[%s] #text(size: 7pt, fill: faint)[%s]#linebreak()#text(size: 7pt, fill: muted)[%s]]\n",
+            "  )\n",
+            "  #v(-0.8mm)\n",
+            "  #pad(left: 43mm, text(size: 7pt, fill: muted)[Groupe de comparaison : %s \u00e0 %s (moyenne %s)])\n",
+            "]"
+          ),
+          r[[1]], pc(lo), pc(hi) - pc(lo), pc(mu), pc(v),
+          fmt(v), r[[6]], status, fmt(lo), fmt(hi), fmt(mu)
+        )
+      }
+      legend <- paste0(
+        "#block(above: 1.5mm, below: 0mm, fill: tint, radius: 1mm, inset: (x: 3mm, y: 2mm))[#text(size: 8pt, fill: mid_ink)[\n",
+        "  #box(rect(width: 1mm, height: 4mm, fill: rgb(\"#D62839\"), radius: 0.4mm)) #h(1.2mm) *Participant* #h(7mm)\n",
+        "  #box(rect(width: 9mm, height: 3mm, fill: rgb(\"#c3c6cb\"), radius: 0.6mm)) #h(1.2mm) Plage habituelle de la population #h(7mm)\n",
+        "  #box(rect(width: 0.5mm, height: 3.6mm, fill: rgb(\"#6b7078\"))) #h(1.2mm) Moyenne de la population\n",
+        "]]"
+      )
+      comparison_txt <- paste(c(legend, vapply(rows, one_bar, character(1))), collapse = "\n  ")
+    }
+  }
+
+  th <- analysis@thresholds
+  vo2_pk <- tryCatch(analysis@peaks@vo2_peak, error = function(e) NA_real_)
+  fmt_cell <- function(val) {
+    if (is.null(val) || !is.finite(val)) "\u2014" else as.character(round(val))
+  }
+  fmt_pct <- function(val) {
+    if (is.null(val) || !is.finite(val) || !is.finite(vo2_pk) || vo2_pk <= 0) "\u2014"
+    else paste0(round(100 * val / vo2_pk), " %")
+  }
+
+  has_sv1 <- !is.null(th) && length(th@vt1_vo2) == 1L && is.finite(th@vt1_vo2)
+  vt1_row <- if (has_sv1) {
+    sprintf(
+      "[#text(weight: 600, fill: vt1_col)[Premier seuil ventilatoire (SV1)]], [%s], [%s], [%s], [%s],",
+      fmt_cell(th@vt1_vo2), fmt_pct(th@vt1_vo2), fmt_cell(th@vt1_hr), fmt_cell(th@vt1_power)
+    )
+  } else {
+    ""
+  }
+
+  has_sv2 <- !is.null(th) && length(th@vt2_vo2) == 1L && is.finite(th@vt2_vo2)
+  vt2_row <- if (has_sv2) {
+    sprintf(
+      "[#text(weight: 600, fill: vt2_col)[Deuxi\u00e8me seuil ventilatoire (SV2)]], [%s], [%s], [%s], [%s],",
+      fmt_cell(th@vt2_vo2), fmt_pct(th@vt2_vo2), fmt_cell(th@vt2_hr), fmt_cell(th@vt2_power)
+    )
+  } else {
+    "[#text(weight: 600, fill: vt2_col)[Deuxi\u00e8me seuil ventilatoire (SV2)]], table.cell(colspan: 4)[#text(fill: muted)[Non d\u00e9termin\u00e9]],"
+  }
+
+  txt <- paste(readLines(tpl, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+  txt <- sub("%%COMPARAISON%%", gsub("\\", "\\\\", comparison_txt, fixed = TRUE), txt, fixed = TRUE)
+  txt <- sub("%%VT1ROW%%", vt1_row, txt, fixed = TRUE)
+  txt <- sub("%%VT2ROW%%", vt2_row, txt, fixed = TRUE)
+
+  if (has_sv1) {
+    txt <- sub(
+      "#caption[Le premier seuil ventilatoire (SV1) ne peut pas \u00eatre d\u00e9tect\u00e9 : le test d\u00e9bute \u00e0 une intensit\u00e9 d\u00e9j\u00e0 sup\u00e9rieure \u00e0 ce seuil.]",
+      "#caption[Estimation des seuils ventilatoires selon le consensus multi-m\u00e9thodes.]",
+      txt,
+      fixed = TRUE
+    )
+  }
+
+  tmp <- tempfile("udem_plain_", fileext = ".typ")
+  writeLines(enc2utf8(txt), tmp, useBytes = TRUE)
+  tmp
+}
