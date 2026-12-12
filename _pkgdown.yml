@@ -47,6 +47,19 @@ reference:
       - cpet_import_report
       - CpetImportReport
 
+  - title: Data Cleaning
+    desc: Breath-by-breath outlier handling and resampling
+    contents:
+      - clean_breaths
+      - set_outliers
+      - interpolate_breaths
+      - plot_outliers
+
+  - title: Simulated Data
+    desc: Synthetic breath-by-breath data for examples and tests
+    contents:
+      - simulate_cpet_breaths
+
   - title: S7 Classes
     desc: Type-safe data structures for CPET analysis
     contents:
@@ -65,6 +78,9 @@ reference:
       - ProtocolQuality
       - DataQualityReport
       - QualityAssessment
+      - KineticsResult
+      - KineticsDiagnostics
+      - VentilatoryIndices
 
   - title: Analysis Functions
     desc: Core analysis operations
@@ -83,6 +99,29 @@ reference:
       - check_steady_state
       - has_resting
       - compute_resting_values
+      - verify_vo2_peak
+      - compare_cpet_analyses
+
+  - title: VO2 Kinetics
+    desc: Fitting and quality assessment of VO2 on-kinetics
+    contents:
+      - analyze_kinetics
+      - assess_kinetics_quality
+      - transitions_needed
+      - plot_kinetics
+
+  - title: Energetics and Recovery
+    desc: Resting metabolic rate, post-exercise oxygen consumption, and oxygen deficit
+    contents:
+      - analyze_rmr
+      - analyze_epoc
+      - calculate_maod
+
+  - title: Ventilatory Indices
+    desc: Clinical and ventilatory indices
+    contents:
+      - compute_ventilatory_indices
+      - plot_ventilatory_indices
 
   - title: Power and Economy
     desc: Power metrics and movement economy
@@ -94,6 +133,8 @@ reference:
       - calculate_running_economy
       - calculate_expected_vo2_cycling
       - calculate_expected_vo2_treadmill
+      - calculate_delta_efficiency
+      - calculate_running_energy_cost
 
   - title: Quality Assessment
     desc: Test validity and data quality against ACSM criteria
@@ -116,6 +157,9 @@ reference:
       - plot_vo2_power_slope
       - plot_zscore_strip
       - plot_longitudinal_delta
+      - plot_percentile_gauge
+      - plot_threshold_panel
+      - gas_label
       - theme_cardiometr
       - palette_cardiometr
       - stratum_band_layer
