@@ -1,9 +1,12 @@
 # Builds the pkgdown site and publishes it to GitHub Pages.
 # Pages is configured with the "GitHub Actions" source, so the site is
 # uploaded as an artifact rather than pushed to a gh-pages branch.
+# Pull requests build the site without deploying it, so that errors such
+# as topics missing from the _pkgdown.yml reference index fail before merge.
 on:
   push:
     branches: [main, master]
+  pull_request:
   release:
     types: [published]
   workflow_dispatch:
@@ -23,7 +26,7 @@ jobs:
       # Launchpad currently returns GPGKeyTemporarilyNotFoundError.
       PKG_SYSREQS: "false"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: r-lib/actions/setup-pandoc@v2
 
@@ -43,12 +46,18 @@ jobs:
         run: pkgdown::build_site_github_pages(new_process = FALSE, install = FALSE)
         shell: Rscript {0}
 
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
+        if: github.event_name != 'pull_request'
         with:
           path: docs
 
+  # Deploy only for releases and the default branch. Pull requests and
+  # manual runs on other branches stop after the build job.
   deploy:
     needs: build
+    if: >-
+      github.event_name == 'release' ||
+      github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
     permissions:
       pages: write
@@ -58,4 +67,4 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
