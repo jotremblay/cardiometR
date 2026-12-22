@@ -130,11 +130,22 @@ report_logo_choices <- function(language) {
 #' @param language Reactive language value.
 #' @param analysis Reactive CpetAnalysis object from results module.
 #' @param settings Reactive settings list from the settings module.
+#' @param rpe,lactate Reactives with the effort rating and the blood lactate
+#'   entered on the Quality tab, or `NULL`.
+#' @param test Reactive that changes when another test is opened.
 #'
 #' @keywords internal
-mod_report_server <- function(id, language, analysis, settings = shiny::reactive(list())) {
+mod_report_server <- function(id, language, analysis, settings = shiny::reactive(list()),
+                              rpe = shiny::reactive(NULL),
+                              lactate = shiny::reactive(NULL),
+                              test = shiny::reactive(NULL)) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
+
+    # The notes are about one person and must not reach the next report.
+    shiny::observeEvent(test(), {
+      shiny::updateTextAreaInput(session, "clinical_notes", value = "")
+    })
 
     asset <- function(file) system.file("assets", file, package = "cardiometR")
 
@@ -301,10 +312,15 @@ mod_report_server <- function(id, language, analysis, settings = shiny::reactive
           shiny::tags$td(paste(number(read("power")), tr("unit_watts", lang)))
         )
       }
+      # Only what the PDF will print: the longitudinal section needs an
+      # earlier test.
       other_sections <- setdiff(
         intersect(names(report_section_keys), settings()$report_sections),
-        c("graphs", "thresholds")
+        c("graphs", "thresholds",
+          if (is.null(longitudinal_prior(p@id, m@test_date))) "longitudinal")
       )
+      on_treadmill <- identical(settings()$modality, "treadmill") &&
+        !is.null(peaks) && has_value(peaks@speed_peak)
 
       shiny::div(
         class = "report-preview-paper",
@@ -363,8 +379,13 @@ mod_report_server <- function(id, language, analysis, settings = shiny::reactive
               metric_cell("VO\u2082", fmt_number(peaks@vo2_kg_peak, 1),
                           tr("unit_ml_kg_min", lang)),
               metric_cell(tr("hr", lang), number(peaks@hr_peak), tr("unit_bpm", lang)),
-              metric_cell(tr("power", lang), number(peaks@power_peak),
-                          tr("unit_watts", lang)),
+              if (on_treadmill) {
+                metric_cell(tr("peak_speed", lang), fmt_number(peaks@speed_peak, 1),
+                            tr("unit_kmh", lang))
+              } else {
+                metric_cell(tr("power", lang), number(peaks@power_peak),
+                            tr("unit_watts", lang))
+              },
               metric_cell(tr("rer", lang), fmt_number(peaks@rer_peak, 2))
             )
           }
@@ -383,7 +404,14 @@ mod_report_server <- function(id, language, analysis, settings = shiny::reactive
                 shiny::tags$table(
                   class = "table table-clean",
                   shiny::tags$tbody(threshold_row("vt1"), threshold_row("vt2"))
-                )
+                ),
+                if (!is.null(describe_threshold_methods(th, lang))) {
+                  shiny::p(
+                    class = "field-help",
+                    with_colon(tr("method_label", lang), lang),
+                    describe_threshold_methods(th, lang)
+                  )
+                }
               )
             },
             if (included("graphs")) {
@@ -428,7 +456,7 @@ mod_report_server <- function(id, language, analysis, settings = shiny::reactive
       a <- analysis()
       shiny::req(a)
       plot_v_slope(a, language = language(), dark = FALSE)
-    }, res = 96)
+    }, res = 96, alt = shiny::reactive(tr("alt_vslope", language())))
 
     output$preview_plot_predicted <- shiny::renderPlot({
       a <- analysis()
@@ -446,7 +474,7 @@ mod_report_server <- function(id, language, analysis, settings = shiny::reactive
         show_citation = FALSE,
         dark = FALSE
       )
-    }, res = 96)
+    }, res = 96, alt = shiny::reactive(tr("plot_predicted", language())))
 
     # Download handler for PDF generation
     output$generate_report <- shiny::downloadHandler(
@@ -509,7 +537,9 @@ mod_report_server <- function(id, language, analysis, settings = shiny::reactive
                 athlete_level = s$athlete_level %||% "recreational",
                 clinical_notes = input$clinical_notes,
                 report_sections = s$report_sections,
-                signature_date = input$signature_date
+                signature_date = input$signature_date,
+                rpe = rpe(),
+                lactate = lactate()
               )
             }, error = function(e) {
               err_msg <- conditionMessage(e)

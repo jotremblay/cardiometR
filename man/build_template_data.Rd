@@ -13,7 +13,9 @@ build_template_data(
   athlete_sport = NULL,
   athlete_level = "recreational",
   report_sections = NULL,
-  signature_date = NULL
+  signature_date = NULL,
+  rpe = NULL,
+  lactate = NULL
 )
 }
 \arguments{
@@ -30,6 +32,9 @@ build_template_data(
 \item{athlete_sport}{Sport for normative comparison (optional)}
 
 \item{athlete_level}{Competitive level for normative comparison}
+
+\item{rpe, lactate}{Optional effort rating and blood lactate for the effort
+criteria}
 }
 \value{
 Named list for template

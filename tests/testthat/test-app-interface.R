@@ -149,3 +149,81 @@ test_that("summaries saved before the test date was stored are still compared", 
   expect_equal(nrow(longitudinal_prior("P1", as.Date("2025-06-15"))), 1L)
   expect_equal(nrow(longitudinal_prior("P1", NULL)), 1L)
 })
+
+test_that("a corrected threshold never reads its values from recovery", {
+  breaths <- tibble::tibble(
+    time_s = seq(10, 160, 10),
+    vo2_ml = c(seq(1000, 3000, length.out = 11), 2600, 2200, 2000, 1500, 1000),
+    vco2_ml = vo2_ml, ve_l = 60, rer = 1,
+    hr_bpm = c(seq(100, 180, length.out = 11), rep(170, 5)),
+    power_w = c(seq(50, 300, length.out = 11), rep(0, 5)),
+    phase = c(rep("exercise", 11), rep("recovery", 5))
+  )
+  data <- read_cpet(
+    system.file("extdata", "example_cosmed.xlsx", package = "cardiometR"),
+    quiet = TRUE
+  )
+  data@breaths <- breaths
+  th <- apply_threshold_override(
+    NULL, list(vt1_vo2 = 2000, vt2_vo2 = 2600, source = "manual"), data
+  )
+  expect_equal(th@vt1_power, 175)
+  expect_equal(th@vt1_hr, 140)
+  expect_equal(th@vt2_power, 250)
+})
+
+test_that("the origin of each threshold is stated when they differ", {
+  auto <- Thresholds(vt1_vo2 = 2000, vt1_method = "v_slope, ve_vo2",
+                     vt2_vo2 = 3000, vt2_method = "v_slope, ve_vo2")
+  expect_identical(describe_threshold_methods(auto, "en"), "V-slope, VE/VO\u2082")
+  auto@vt2_method <- "manual"
+  expect_identical(describe_threshold_methods(auto, "en"),
+                   "V-slope, VE/VO\u2082 (VT1); manual correction (VT2)")
+  expect_match(describe_threshold_methods(auto, "fr"), "(SV2)", fixed = TRUE)
+  auto@vt1_method <- "manual"
+  expect_identical(describe_threshold_methods(auto, "en"), "manual correction")
+  expect_null(describe_threshold_methods(NULL))
+})
+
+test_that("the report keeps a lone VT2 and counts the operator's criteria", {
+  analysis <- analyze_cpet(read_cpet(
+    system.file("extdata", "example_cosmed.xlsx", package = "cardiometR"),
+    quiet = TRUE
+  ))
+  analysis@thresholds <- Thresholds(vt2_vo2 = 4699, vt2_hr = 151, vt2_power = 290,
+                                    vt2_method = "end_tidal", confidence = "low")
+  values <- function(...) {
+    build_template_data(analysis, ReportConfig(language = "fr"),
+                        get_report_labels("fr"), NULL, NULL,
+                        report_sections = "thresholds", ...)
+  }
+  data <- values()
+  expect_true(data$has_vt_table)
+  expect_identical(data$vt1_vo2, "\u2014")
+  expect_equal(data$vt2_vo2, 4699)
+  expect_identical(data$threshold_confidence, tolower(tr("confidence_low", "fr")))
+  expect_match(data$validity_title, "1/3", fixed = TRUE)
+  expect_match(values(rpe = 18, lactate = 9)$validity_title, "3/5", fixed = TRUE)
+})
+
+test_that("every interactive plot can be converted by plotly", {
+  skip_if_not_installed("plotly")
+  analysis <- analyze_cpet(read_cpet(
+    system.file("extdata", "example_cosmed.xlsx", package = "cardiometR"),
+    quiet = TRUE
+  ))
+  for (f in list(plot_gas_exchange, plot_v_slope, plot_ventilatory_equivalents,
+                 plot_heart_rate)) {
+    expect_s3_class(suppressWarnings(plotly::ggplotly(f(analysis))), "plotly")
+  }
+})
+
+test_that("a missing value has no z-score instead of an error", {
+  expect_true(is.na(z_score(numeric(0), list(vo2max_typical = 40))$z))
+})
+
+test_that("status icons are left to the text beside them", {
+  expect_no_match(as.character(status_icon("caution")), "aria-label")
+  row <- as.character(metric_row("R\u00b2", "0.86", "caution", "fr"))
+  expect_match(row, tr("status_outside_limits", "fr"), fixed = TRUE)
+})

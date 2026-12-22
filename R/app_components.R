@@ -144,12 +144,22 @@ info_popover <- function(text, title) {
   bslib::popover(
     shiny::tags$button(
       type = "button", class = "info-button", `aria-label` = title,
-      shiny::icon("circle-info")
+      decorative_icon("circle-info")
     ),
     text,
     title = title,
     placement = "bottom"
   )
+}
+
+
+# An icon that a screen reader ignores. shiny::icon() gives it an English name
+# ("circle-check icon"), and the text beside it already says the same.
+decorative_icon <- function(name, class = NULL) {
+  icon <- shiny::icon(name, class = class)
+  icon$attribs[c("role", "aria-label")] <- NULL
+  icon$attribs[["aria-hidden"]] <- "true"
+  icon
 }
 
 
@@ -162,7 +172,7 @@ status_icon <- function(status) {
     alert = "circle-xmark",
     "circle-info"
   )
-  shiny::icon(name, class = paste0("status-icon status-", status))
+  decorative_icon(name, class = paste0("status-icon status-", status))
 }
 
 

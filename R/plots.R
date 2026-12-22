@@ -1054,15 +1054,16 @@ plot_gas_exchange <- function(x,
     cli::cli_abort("None of the requested variables found in data")
   }
 
+  # The column is not called "variable": plotly adds one with that name.
   plot_long <- gas_data |>
     tidyr::pivot_longer(
       cols = dplyr::all_of(vars_present),
-      names_to = "variable",
+      names_to = "signal",
       values_to = "value"
     ) |>
     dplyr::mutate(
-      variable = toupper(variable),
-      variable = factor(variable, levels = toupper(variables))
+      signal = toupper(signal),
+      signal = factor(signal, levels = toupper(variables))
     )
 
   # Semantic color palette and descriptive facet labels
@@ -1083,10 +1084,10 @@ plot_gas_exchange <- function(x,
   point_size <- if (plot_source$using_stage_summary) 2.3 else 1.1
   point_alpha <- if (plot_source$using_stage_summary) 0.95 else 0.55
 
-  p <- ggplot2::ggplot(plot_long, ggplot2::aes(x = time_min, y = value, color = variable))
+  p <- ggplot2::ggplot(plot_long, ggplot2::aes(x = time_min, y = value, color = signal))
   if ("RER" %in% toupper(vars_present)) {
     rer_ref <- data.frame(
-      variable = factor("RER", levels = levels(plot_long$variable)),
+      signal = factor("RER", levels = levels(plot_long$signal)),
       yintercept = 1.0
     )
     p <- p + ggplot2::geom_hline(
@@ -1103,7 +1104,7 @@ plot_gas_exchange <- function(x,
   p <- p +
     ggplot2::scale_color_manual(values = colors, name = NULL) +
     ggplot2::facet_wrap(
-      ~ variable, scales = "free_y", ncol = 1,
+      ~ signal, scales = "free_y", ncol = 1,
       labeller = ggplot2::as_labeller(facet_labels)
     ) +
     ggplot2::labs(

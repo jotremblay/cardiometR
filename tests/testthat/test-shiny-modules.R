@@ -514,3 +514,72 @@ test_that("opening the sliders does not create an undetected threshold", {
     }
   )
 })
+
+test_that("a correction survives settings that do not affect the detection", {
+  data <- read_cpet(
+    system.file("extdata", "example_cosmed.xlsx", package = "cardiometR"),
+    quiet = TRUE
+  )
+  settings <- shiny::reactiveVal(list(
+    averaging_window = 30, threshold_methods = c("v_slope", "ve_vo2", "end_tidal"),
+    report_sections = character()
+  ))
+  override <- shiny::reactiveVal(NULL)
+  opened <- shiny::reactiveVal(1)
+  shiny::testServer(
+    mod_thresholds_server,
+    args = list(
+      language = shiny::reactiveVal("en"),
+      averaged_data = shiny::reactive(data),
+      settings = settings, override = override, test = opened
+    ),
+    {
+      session$flushReact()
+      vt2 <- round(auto_thresholds()@vt2_vo2)
+      session$setInputs(mode = "adjust", vt1_vo2 = round(auto_thresholds()@vt1_vo2),
+                        vt2_vo2 = vt2 + 100)
+      expect_equal(override()$vt2_vo2, vt2 + 100)
+
+      changed <- settings()
+      changed$report_sections <- "thresholds"
+      settings(changed)
+      session$flushReact()
+      expect_equal(override()$vt2_vo2, vt2 + 100)
+
+      # Other methods give another detection: the correction is removed.
+      changed$threshold_methods <- "v_slope"
+      settings(changed)
+      session$flushReact()
+      expect_null(override())
+
+      session$setInputs(vt2_vo2 = vt2 + 200)
+      expect_equal(override()$vt2_vo2, vt2 + 200)
+      opened(2)
+      session$flushReact()
+      expect_null(override())
+    }
+  )
+})
+
+test_that("the effort criteria follow the corrected age", {
+  data <- read_cpet(
+    system.file("extdata", "example_cosmed.xlsx", package = "cardiometR"),
+    quiet = TRUE
+  )
+  person <- shiny::reactiveVal(data@participant)
+  shiny::testServer(
+    mod_quality_server,
+    args = list(
+      language = shiny::reactiveVal("en"), cpet_data = shiny::reactive(data),
+      analysis = shiny::reactive(NULL), participant = person
+    ),
+    {
+      session$flushReact()
+      before <- quality()@exercise_criteria@hr_pct_predicted
+      younger <- person()
+      younger@age <- 14
+      person(younger)
+      expect_lt(quality()@exercise_criteria@hr_pct_predicted, before)
+    }
+  )
+})

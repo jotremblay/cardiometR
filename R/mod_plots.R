@@ -115,12 +115,19 @@ mod_plots_ui <- function(id, language = "en") {
 #' @param analysis Reactive CpetAnalysis object from results module.
 #' @param settings Reactive settings list from settings module (optional).
 #' @param dark_mode Reactive flag, `TRUE` when plots are drawn on a dark surface.
+#' @param test Reactive that changes when another test is opened.
 #'
 #' @keywords internal
 mod_plots_server <- function(id, language, analysis, settings = NULL,
-                             dark_mode = shiny::reactive(FALSE)) {
+                             dark_mode = shiny::reactive(FALSE),
+                             test = shiny::reactive(NULL)) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
+
+    # The maximal voluntary ventilation belongs to one person.
+    shiny::observeEvent(test(), {
+      shiny::updateNumericInput(session, "mvv_input", value = NA)
+    })
 
     static_types <- c("panel", "threshold_panel", "vent_indices", "outliers", "percentile")
 
@@ -217,8 +224,15 @@ mod_plots_server <- function(id, language, analysis, settings = NULL,
           percentile = 680,
           cw
         )
-        # Nine panels are unreadable below 700 px; the container then scrolls.
-        floor <- if (identical(input$plot_type %||% "panel", "panel")) 700 else 260
+        # Below these widths the text overlaps or is cut; the container then
+        # scrolls.
+        floor <- switch(input$plot_type %||% "panel",
+          panel = 700,
+          vent_indices = 640,
+          outliers = 520,
+          percentile = 480,
+          260
+        )
         max(floor, min(cw, cap))
       },
       height = function() {
@@ -230,15 +244,30 @@ mod_plots_server <- function(id, language, analysis, settings = NULL,
           percentile = 240,
           520
         )
-      }
+      },
+      alt = shiny::reactive({
+        type <- input$plot_type %||% "panel"
+        choices <- plot_type_choices(language())
+        names(choices)[match(type, choices)]
+      })
     )
+
+    # Only the crossing of the limit redraws the plot, not every resize.
+    narrow_plot <- shiny::reactive({
+      width <- session$clientData[[paste0("output_", ns("interactive_plot"), "_width")]]
+      has_value(width) && width < 480
+    })
 
     output$interactive_plot <- plotly::renderPlotly({
       shiny::req(!input$plot_type %in% static_types)
       p <- current_plot()
       shiny::req(p)
       plotly::ggplotly(p, tooltip = c("x", "y")) |>
-        plotly::config(displayModeBar = TRUE, displaylogo = FALSE)
+        # Below this width the toolbar covers the title.
+        plotly::config(
+          displayModeBar = if (narrow_plot()) FALSE else "hover",
+          displaylogo = FALSE
+        )
     })
 
     shiny::observeEvent(language(), {

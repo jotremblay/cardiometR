@@ -62,7 +62,7 @@ mod_results_ui <- function(id, language = "en", plots = NULL, thresholds = NULL)
             class = "panel",
             i18n_text("normative_comparison", language, shiny::h2, class = "panel-title"),
             shiny::uiOutput(ns("norms_info")),
-            shiny::div(class = "plot-medium",
+            shiny::div(class = "plot-medium plot-container",
                        shiny::plotOutput(ns("zscore_strip_plot"), height = "240px"))
           ),
           shiny::uiOutput(ns("longitudinal_panel"))
@@ -131,7 +131,8 @@ mod_results_server <- function(id, language, cpet_data, participant, settings,
       }
 
       s <- settings()
-      lang <- language()
+      # The data do not depend on the language of the interface.
+      lang <- shiny::isolate(language())
       method <- s$averaging_method %||% "rolling"
       window <- s$averaging_window %||% 30
 
@@ -147,6 +148,10 @@ mod_results_server <- function(id, language, cpet_data, participant, settings,
       })
     })
 
+    # The last analysis and what it was computed from. The settings also hold
+    # the report sections, which do not change any result.
+    computed <- list(key = NULL, value = NULL)
+
     analysis <- shiny::eventReactive(
       list(cpet_data(), settings(), participant(), threshold_override()),
       {
@@ -154,8 +159,13 @@ mod_results_server <- function(id, language, cpet_data, participant, settings,
         shiny::req(data)
 
         lang <- language()
+        key <- rlang::hash(list(
+          data, participant(), threshold_override(),
+          settings()[setdiff(names(settings()), "report_sections")]
+        ))
+        if (identical(key, computed$key)) return(computed$value)
 
-        shiny::withProgress(message = tr("analyzing_data", lang), value = 0, {
+        result <- shiny::withProgress(message = tr("analyzing_data", lang), value = 0, {
           s <- settings()
           p <- participant()
           data_avg <- averaged_data()
@@ -268,6 +278,8 @@ mod_results_server <- function(id, language, cpet_data, participant, settings,
 
           analysis_obj
         })
+        computed <<- list(key = key, value = result)
+        result
       }
     )
 
@@ -316,7 +328,7 @@ mod_results_server <- function(id, language, cpet_data, participant, settings,
       } else {
         list(
           metric_cell(
-            tr("peak_power", lang), fmt_number(ppo, 0), tr("unit_watts", lang),
+            tr("peak_power_short", lang), fmt_number(ppo, 0), tr("unit_watts", lang),
             info = info("howto_ppo"),
             note = if (has_value(peaks@power_peak)) {
               sprintf(tr("highest_power", lang), peaks@power_peak)
@@ -331,7 +343,14 @@ mod_results_server <- function(id, language, cpet_data, participant, settings,
 
       th <- a@thresholds
       scale <- threshold_scale(th, peaks@vo2_peak, lang)
-      origin <- if (!is.null(threshold_override())) {
+      ov <- threshold_override()
+      kept <- names(which(c(vt1 = identical(ov$vt1_source, "auto"),
+                            vt2 = identical(ov$vt2_source, "auto"))))
+      origin <- if (!is.null(ov) && length(kept) == 1L) {
+        # Name the threshold that was changed when the other one was not.
+        sprintf(tr("threshold_origin_one", lang),
+                tr(paste0(setdiff(c("vt1", "vt2"), kept), "_short"), lang))
+      } else if (!is.null(ov)) {
         tr("threshold_origin_operator", lang)
       } else if (!is.null(th)) {
         sprintf(
@@ -518,7 +537,13 @@ mod_results_server <- function(id, language, cpet_data, participant, settings,
             theme_cardiometr(dark = isTRUE(dark_mode()))
         }
       )
-    }, res = 100, bg = "transparent")
+    }, res = 100, bg = "transparent",
+    # The values are printed at the right of the plot. Below this width they
+    # would be cut, so the container scrolls instead.
+    width = function() {
+      max(480, session$clientData[[paste0("output_", ns("zscore_strip_plot"), "_width")]] %||% 480)
+    },
+    alt = shiny::reactive(tr("alt_zscore", language())))
 
     output$vo2_power_slope_plot <- shiny::renderPlot({
       a <- analysis()
@@ -547,7 +572,8 @@ mod_results_server <- function(id, language, cpet_data, participant, settings,
             theme_cardiometr(dark = isTRUE(dark_mode()))
         }
       )
-    }, res = 100, bg = "transparent")
+    }, res = 100, bg = "transparent",
+    alt = shiny::reactive(tr("alt_power_slope", language())))
 
     # -- Thresholds table (legacy) ---------------------------------------
 
@@ -563,7 +589,7 @@ mod_results_server <- function(id, language, cpet_data, participant, settings,
       th <- a@thresholds
       peak_vo2 <- if (!is.null(a@peaks)) a@peaks@vo2_peak else NULL
       pct_peak <- function(vo2) {
-        if (is.null(peak_vo2) || !is.finite(peak_vo2) || peak_vo2 <= 0) return("--")
+        if (is.null(peak_vo2) || !is.finite(peak_vo2) || peak_vo2 <= 0) return("\u2013")
         paste0(round(vo2 / peak_vo2 * 100), " %")
       }
 
@@ -619,11 +645,12 @@ mod_results_server <- function(id, language, cpet_data, participant, settings,
       )
       endpoint_label <- function(values_df, end = c("low", "high")) {
         end <- match.arg(end)
-        if (is.null(values_df) || !nrow(values_df)) return("--")
+        if (is.null(values_df) || !nrow(values_df)) return("\u2013")
         v <- values_df$vo2
         idx <- if (end == "low") which.min(v) else which.max(v)
-        if (!length(idx)) return("--")
-        sprintf("%s / %s", values_df$method[idx], values_df$smoothing[idx])
+        if (!length(idx)) return("\u2013")
+        seconds <- c(narrow = 10, default = 30, wide = 60)[[values_df$smoothing[idx]]]
+        sprintf("%s, %d s", threshold_method_label(values_df$method[idx], lang), as.integer(seconds))
       }
       vt1_low_lbl  <- endpoint_label(vt_details$vt1_values, "low")
       vt1_high_lbl <- endpoint_label(vt_details$vt1_values, "high")
@@ -642,38 +669,36 @@ mod_results_server <- function(id, language, cpet_data, participant, settings,
         shiny::tags$tbody(
           shiny::tags$tr(
             shiny::tags$td(shiny::strong(tr("vt1", lang))),
-            shiny::tags$td(if (length(vt1_r) >= 1 && is.finite(vt1_r[1])) round(vt1_r[1]) else "--"),
+            shiny::tags$td(if (length(vt1_r) >= 1 && is.finite(vt1_r[1])) round(vt1_r[1]) else "\u2013"),
             shiny::tags$td(shiny::tags$small(class = "text-muted", vt1_low_lbl)),
-            shiny::tags$td(if (length(vt1_r) >= 2 && is.finite(vt1_r[2])) round(vt1_r[2]) else "--"),
+            shiny::tags$td(if (length(vt1_r) >= 2 && is.finite(vt1_r[2])) round(vt1_r[2]) else "\u2013"),
             shiny::tags$td(shiny::tags$small(class = "text-muted", vt1_high_lbl)),
-            shiny::tags$td(if (!is.null(a@thresholds) && !is.null(a@thresholds@vt1_vo2) &&
-                               !is.na(a@thresholds@vt1_vo2)) round(a@thresholds@vt1_vo2) else "--")
+            shiny::tags$td(if (!is.null(a@thresholds) && has_value(a@thresholds@vt1_vo2)) round(a@thresholds@vt1_vo2) else "\u2013")
           ),
           shiny::tags$tr(
             shiny::tags$td(shiny::strong(tr("vt2", lang))),
-            shiny::tags$td(if (length(vt2_r) >= 1 && is.finite(vt2_r[1])) round(vt2_r[1]) else "--"),
+            shiny::tags$td(if (length(vt2_r) >= 1 && is.finite(vt2_r[1])) round(vt2_r[1]) else "\u2013"),
             shiny::tags$td(shiny::tags$small(class = "text-muted", vt2_low_lbl)),
-            shiny::tags$td(if (length(vt2_r) >= 2 && is.finite(vt2_r[2])) round(vt2_r[2]) else "--"),
+            shiny::tags$td(if (length(vt2_r) >= 2 && is.finite(vt2_r[2])) round(vt2_r[2]) else "\u2013"),
             shiny::tags$td(shiny::tags$small(class = "text-muted", vt2_high_lbl)),
-            shiny::tags$td(if (!is.null(a@thresholds) && !is.null(a@thresholds@vt2_vo2) &&
-                               !is.na(a@thresholds@vt2_vo2)) round(a@thresholds@vt2_vo2) else "--")
+            shiny::tags$td(if (!is.null(a@thresholds) && has_value(a@thresholds@vt2_vo2)) round(a@thresholds@vt2_vo2) else "\u2013")
           )
         )
       )
       vt_panel <- bslib::accordion_panel(
         title = tr("vt_range", lang),
-        vt_table,
+        shiny::div(class = "table-responsive", vt_table),
         shiny::tags$small(class = "text-muted", tr("vt_caveat", lang))
       )
 
       # 2. FTP range
-      ftp_low <- if (!is.null(a@map_watts) && is.finite(a@map_watts)) 0.72 * a@map_watts else NA_real_
-      ftp_high <- if (!is.null(a@map_watts) && is.finite(a@map_watts)) 0.77 * a@map_watts else NA_real_
+      ftp_low <- if (has_value(a@map_watts)) 0.72 * a@map_watts else NA_real_
+      ftp_high <- if (has_value(a@map_watts)) 0.77 * a@map_watts else NA_real_
       ftp_panel <- bslib::accordion_panel(
         title = tr("ftp_range", lang),
         if (is.finite(ftp_low) && is.finite(ftp_high)) {
-          shiny::p(sprintf("FTP \u2248 %.0f\u2013%.0f W (0.72\u20130.77 \u00d7 MAP)",
-                           ftp_low, ftp_high))
+          shiny::p(sprintf("FTP \u2248 %.0f\u2013%.0f W (%s)",
+                           ftp_low, ftp_high, tr("ftp_factor", lang)))
         } else {
           shiny::p(class = "field-help", tr("message_no_data", lang))
         },
@@ -736,7 +761,7 @@ mod_results_server <- function(id, language, cpet_data, participant, settings,
       }
       substrate_panel <- bslib::accordion_panel(
         title = tr("substrate_explainer_title", lang),
-        substrate_body
+        shiny::div(class = "table-responsive", substrate_body)
       )
 
       shiny::div(
@@ -906,7 +931,8 @@ mod_results_server <- function(id, language, cpet_data, participant, settings,
       plot_longitudinal_delta(a, longitudinal_prior_analysis(a, prior),
                               language = language(),
                               dark = isTRUE(dark_mode()))
-    }, bg = "transparent")
+    }, bg = "transparent",
+    alt = shiny::reactive(tr("alt_longitudinal", language())))
 
     list(
       analysis = analysis,

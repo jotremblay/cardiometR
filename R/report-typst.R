@@ -603,13 +603,15 @@ create_summary_table <- function(analysis, language = "en", prediction_source = 
 #' @param analysis A [CpetAnalysis] object.
 #' @param labels The label list for the report language.
 #' @param language Language code.
+#' @param rpe,lactate Optional effort rating and blood lactate.
 #'
 #' @return A named list of template values.
 #'
 #' @keywords internal
-build_validity_block <- function(analysis, labels, language = "en") {
+build_validity_block <- function(analysis, labels, language = "en",
+                                 rpe = NULL, lactate = NULL) {
   criteria <- tryCatch(
-    assess_maximal_criteria(analysis@data),
+    assess_maximal_criteria(analysis@data, rpe = rpe, lactate = lactate),
     error = function(e) NULL
   )
   if (is.null(criteria)) {
@@ -676,13 +678,7 @@ build_analysis_params_block <- function(analysis, config, labels,
   }
 
   thresholds <- analysis@thresholds
-  threshold_desc <- if (is.null(thresholds) || is.null(thresholds@vt1_method)) {
-    "\u2014"
-  } else if (identical(thresholds@vt1_method, "manual")) {
-    tr("threshold_method_manual", language)
-  } else {
-    thresholds@vt1_method
-  }
+  threshold_desc <- describe_threshold_methods(thresholds, language) %||% "\u2014"
 
   predicted_source <- switch(config@prediction_source %||% "jones",
     prefaut = "Pr\u00e9faut",
@@ -892,7 +888,8 @@ build_udem_plain_template <- function(analysis,
   if (has_sv1) {
     txt <- sub(
       "#caption[Le premier seuil ventilatoire (SV1) ne peut pas \u00eatre d\u00e9tect\u00e9 : le test d\u00e9bute \u00e0 une intensit\u00e9 d\u00e9j\u00e0 sup\u00e9rieure \u00e0 ce seuil.]",
-      "#caption[Estimation des seuils ventilatoires selon le consensus multi-m\u00e9thodes.]",
+      sprintf("#caption[M\u00e9thode de d\u00e9tection : %s.]",
+              escape_typst(describe_threshold_methods(th, "fr"))),
       txt,
       fixed = TRUE
     )

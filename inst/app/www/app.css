@@ -61,7 +61,10 @@ body {
   display: flex;
   flex-direction: column;
 }
-body > .container-fluid { padding: 0; flex: 1 0 auto; }
+/* The footer is inside this container and stays at the bottom of the window. */
+body > .container-fluid { padding: 0; flex: 1 0 auto; display: flex; flex-direction: column; }
+body > .container-fluid > * { width: 100%; }
+body > .container-fluid > .app-footer { margin-top: auto; }
 
 .app-page,
 .test-header-inner,
@@ -81,6 +84,8 @@ p { max-width: 70ch; }
 
 :focus-visible,
 .btn:focus-visible,
+.nav-link:focus-visible,
+.accordion-button:focus-visible,
 .form-control:focus-visible,
 .form-select:focus-visible {
   outline: 2px solid var(--accent-text);
@@ -88,8 +93,13 @@ p { max-width: 70ch; }
   box-shadow: none;
 }
 
-.stack { display: grid; gap: var(--gap); }
-.stack > * { min-width: 0; }
+.accordion-button:focus-visible { outline-offset: -3px; }
+/* These receive the focus from a script, not from the Tab key. */
+.tab-pane:focus, [data-kept]:focus { outline: none; }
+
+.stack { display: grid; gap: var(--gap); grid-template-columns: minmax(0, 1fr); }
+.stack > *,
+.stack > .shiny-html-output > * { min-width: 0; }
 .bslib-grid { --bslib-mb-spacer: 0; gap: var(--gap); }
 .bslib-grid > * { min-width: 0; }
 
@@ -233,7 +243,6 @@ p { max-width: 70ch; }
 }
 .btn.btn-link { color: var(--accent-text); padding-inline: 0; text-underline-offset: 3px; }
 .btn-inline { min-height: 0; padding: 0; vertical-align: baseline; font-size: inherit; }
-.app-toolbar .btn-outline-light:hover { color: var(--ink); }
 .info-button {
   display: inline-flex;
   align-items: center;
@@ -268,7 +277,8 @@ p { max-width: 70ch; }
 }
 .selectize-control.single .selectize-input,
 .selectize-control.single .selectize-input.input-active { display: flex; align-items: center; min-height: 40px; background: var(--surface); }
-.selectize-dropdown { background: var(--surface); color: var(--ink); border-color: var(--line-strong); }
+.selectize-dropdown,
+.selectize-dropdown.single { background: var(--surface); color: var(--ink); border-color: var(--line-strong); }
 .form-check-input:not(:checked), input[type="checkbox"]:not(:checked), input[type="radio"]:not(:checked) { background-color: var(--surface); border-color: var(--line-strong); }
 .control-label:has(> .visually-hidden) { position: absolute; margin: 0; }
 .field-grid {
@@ -284,6 +294,14 @@ p { max-width: 70ch; }
 .irs--shiny .irs-bar { background: var(--accent); border-color: var(--accent); }
 .irs--shiny .irs-handle { background: var(--accent); border-color: var(--surface); }
 .irs--shiny .irs-single { background: var(--accent); }
+.irs--shiny .irs-line:focus-visible { outline: none; }
+.irs--shiny:has(.irs-line:focus-visible) .irs-handle { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+
+.popover {
+  --bs-popover-bg: var(--surface);
+  --bs-popover-header-bg: var(--surface);
+  --bs-popover-border-color: var(--line-strong);
+}
 .form-check-input:checked { background-color: var(--accent); border-color: var(--accent); }
 
 /* Radio buttons shown as one row of segments. */
@@ -601,7 +619,7 @@ table.dataTable.table-clean thead th {
   .app-page { padding: 1.25rem 1rem 2rem; }
   .test-header-inner, .app-footer { padding-inline: 1rem; }
   .navbar > .container-fluid { padding-inline: 1rem; }
-  .field-grid { grid-template-columns: 1fr 1fr; gap: 0 0.875rem; }
+  .field-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 0.875rem; }
   .panel { padding: 1.125rem; }
   .panel > .accordion { margin-inline: -1.125rem; }
   .panel > .accordion:last-child { margin-bottom: -1.125rem; }

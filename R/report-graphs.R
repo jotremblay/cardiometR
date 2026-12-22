@@ -244,7 +244,8 @@ build_phase7_template_data <- function(analysis, language, report_sections,
   # only sees what is forwarded here.
   for (key in c("section_vo2_power_slope", "section_zscore_strip",
                 "caption_vo2_power_slope", "caption_zscore_strip",
-                "section_longitudinal", "caption_longitudinal")) {
+                "section_longitudinal", "caption_longitudinal",
+                "ftp_factor")) {
     out[[key]] <- escape_typst(tr(key, language))
   }
 

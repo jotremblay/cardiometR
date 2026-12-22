@@ -141,7 +141,11 @@ app_ui <- function() {
     bslib::nav_item(
       shiny::div(
         class = "app-toolbar",
-        bslib::input_dark_mode(id = "dark_mode", mode = "light"),
+        bslib::input_dark_mode(
+          id = "dark_mode", mode = "light",
+          `data-label` = tr("dark_mode_label", lang),
+          `data-i18n-attr` = "data-label:dark_mode_label"
+        ),
         shiny::actionButton(
           "lang_switch",
           label = i18n_text("switch_language_short", lang),

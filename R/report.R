@@ -23,6 +23,8 @@ report_graph_cache <- new.env(parent = emptyenv())
 #' @param report_sections Optional character vector of sections to include
 #'   (e.g., c("protocol_details", "stage_table", "thresholds", "graphs")).
 #'   When NULL, all sections with data are included.
+#' @param rpe,lactate Optional rating of perceived exertion (6-20) and peak blood
+#'   lactate (mmol/L). They count as effort criteria in the validity statement.
 #' @param signature_date Optional Date stamped next to the physician signature
 #'   (defaults to `Sys.Date()`).
 #'
@@ -55,7 +57,9 @@ generate_report <- function(analysis,
                             clinical_notes = NULL,
                             interpretation = NULL,
                             report_sections = NULL,
-                            signature_date = NULL) {
+                            signature_date = NULL,
+                            rpe = NULL,
+                            lactate = NULL) {
 
   # Validate inputs
   if (!inherits(analysis, "CpetAnalysis") && !grepl("CpetAnalysis$", class(analysis)[1])) {
@@ -85,7 +89,9 @@ generate_report <- function(analysis,
     athlete_sport = athlete_sport,
     athlete_level = athlete_level,
     report_sections = report_sections,
-    signature_date = signature_date
+    signature_date = signature_date,
+    rpe = rpe,
+    lactate = lactate
   )
 
   # Generate graphs if requested (and section is enabled)

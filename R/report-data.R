@@ -12,11 +12,14 @@
 #' @param interpretation Optional interpretation list
 #' @param athlete_sport Sport for normative comparison (optional)
 #' @param athlete_level Competitive level for normative comparison
+#' @param rpe,lactate Optional effort rating and blood lactate for the effort
+#'   criteria
 #' @return Named list for template
 #' @keywords internal
 build_template_data <- function(analysis, config, labels, clinical_notes, interpretation,
                                 athlete_sport = NULL, athlete_level = "recreational",
-                                report_sections = NULL, signature_date = NULL) {
+                                report_sections = NULL, signature_date = NULL,
+                                rpe = NULL, lactate = NULL) {
   language <- config@language
   prediction_source <- config@prediction_source
   data <- analysis@data
@@ -205,32 +208,36 @@ build_template_data <- function(analysis, config, labels, clinical_notes, interp
 
   # Add thresholds if available
   has_thresholds <- !is.null(thresholds) &&
-                    length(thresholds@vt1_vo2) > 0 &&
-                    !is.na(thresholds@vt1_vo2)
+    (has_value(thresholds@vt1_vo2) || has_value(thresholds@vt2_vo2))
 
   template_data$thresholds_detected <- has_thresholds
   template_data$has_vt_table <- has_thresholds
 
   if (has_thresholds) {
+    # A threshold that was not detected keeps its row, with dashes.
+    whole <- function(x) if (has_value(x)) round(x) else "\u2014"
+    percent <- function(vo2) {
+      if (!has_value(vo2) || is.null(peaks) || !has_value(peaks@vo2_peak)) return("\u2014")
+      round(100 * vo2 / peaks@vo2_peak)
+    }
+    confidence <- thresholds@confidence %||% "moderate"
     template_data <- c(template_data, list(
-      vt1_vo2 = round(thresholds@vt1_vo2, 0),
-      vt1_percent = if (!is.null(peaks)) round(100 * thresholds@vt1_vo2 / peaks@vo2_peak, 0) else "-",
-      vt1_hr = if (!is.null(thresholds@vt1_hr)) round(thresholds@vt1_hr, 0) else "-",
-      vt1_power = if (!is.null(thresholds@vt1_power)) round(thresholds@vt1_power, 0) else "-",
-      vt2_vo2 = if (!is.null(thresholds@vt2_vo2)) round(thresholds@vt2_vo2, 0) else "-",
-      vt2_percent = if (!is.null(thresholds@vt2_vo2) && !is.null(peaks)) {
-        round(100 * thresholds@vt2_vo2 / peaks@vo2_peak, 0)
-      } else "-",
-      vt2_hr = if (!is.null(thresholds@vt2_hr)) round(thresholds@vt2_hr, 0) else "-",
-      vt2_power = if (!is.null(thresholds@vt2_power)) round(thresholds@vt2_power, 0) else "-",
+      vt1_vo2 = whole(thresholds@vt1_vo2),
+      vt1_percent = percent(thresholds@vt1_vo2),
+      vt1_hr = whole(thresholds@vt1_hr),
+      vt1_power = whole(thresholds@vt1_power),
+      vt2_vo2 = whole(thresholds@vt2_vo2),
+      vt2_percent = percent(thresholds@vt2_vo2),
+      vt2_hr = whole(thresholds@vt2_hr),
+      vt2_power = whole(thresholds@vt2_power),
       # A hand-corrected threshold says so on the printed report, so the
       # reader knows the value did not come from the detector.
-      threshold_method = if (identical(thresholds@vt1_method, "manual")) {
-        tr("threshold_method_manual", config@language)
+      threshold_method = escape_typst(describe_threshold_methods(thresholds, language)),
+      threshold_confidence = if (confidence %in% c("high", "moderate", "low")) {
+        tolower(tr(paste0("confidence_", confidence), language))
       } else {
-        thresholds@vt1_method %||% "V-slope"
-      },
-      threshold_confidence = thresholds@confidence %||% "moderate"
+        confidence
+      }
     ))
   }
 
@@ -440,7 +447,8 @@ build_template_data <- function(analysis, config, labels, clinical_notes, interp
   # Whether the effort was maximal, stated up front. A reader who sees a
   # submaximal test should stop reading the peak values as peaks.
   template_data <- c(template_data,
-                     build_validity_block(analysis, labels, language))
+                     build_validity_block(analysis, labels, language,
+                                          rpe = rpe, lactate = lactate))
 
   # What produced the numbers, printed so a second reader can reproduce
   # the analysis.

@@ -880,9 +880,11 @@ generate_data_quality_recommendations <- function(pct_aberrant, pct_missing_hr,
 #' @name assess_quality-CpetData
 #' @usage NULL
 method(assess_quality, CpetData) <- function(x, rpe = NULL, lactate = NULL,
-                                             language = "en", ...) {
+                                             language = "en",
+                                             criteria_data = NULL, ...) {
   # Get individual assessments
-  exercise_criteria <- assess_maximal_criteria(x, rpe = rpe, lactate = lactate)
+  exercise_criteria <- assess_maximal_criteria(criteria_data %||% x,
+                                               rpe = rpe, lactate = lactate)
   protocol_quality <- assess_protocol_quality(x)
   data_quality <- assess_data_quality(x, language = language)
 

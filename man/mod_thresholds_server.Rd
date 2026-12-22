@@ -10,7 +10,8 @@ mod_thresholds_server(
   averaged_data,
   settings,
   override,
-  dark_mode = shiny::reactive(FALSE)
+  dark_mode = shiny::reactive(FALSE),
+  test = shiny::reactive(NULL)
 )
 }
 \arguments{
@@ -28,6 +29,8 @@ into. \code{NULL} means the automatic detection stands. Otherwise a list with
 \code{"auto"}, \code{"manual"} or a method key) and an overall \code{source}.}
 
 \item{dark_mode}{Reactive flag, \code{TRUE} when plots are drawn on a dark surface.}
+
+\item{test}{Reactive that changes when another test is opened.}
 }
 \description{
 Threshold Review Module Server

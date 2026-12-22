@@ -104,13 +104,16 @@ mod_quality_ui <- function(id, language = "en") {
 #' @param cpet_data Reactive CpetData object from upload module.
 #' @param analysis Reactive CpetAnalysis object from results module.
 #' @param dark_mode Reactive flag, `TRUE` when plots are drawn on a dark surface.
+#' @param participant Reactive participant as corrected by the operator, or `NULL`.
 #'
 #' @return A list with reactive values:
 #'   - `quality`: Reactive QualityAssessment object.
+#'   - `rpe`, `lactate`: The two optional criteria, or `NULL`.
 #'
 #' @keywords internal
 mod_quality_server <- function(id, language, cpet_data, analysis,
-                               dark_mode = shiny::reactive(FALSE)) {
+                               dark_mode = shiny::reactive(FALSE),
+                               participant = shiny::reactive(NULL)) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
 
@@ -151,7 +154,8 @@ mod_quality_server <- function(id, language, cpet_data, analysis,
       cp <- cleaned_preview()
       shiny::req(cp)
       plot_outliers(cp, language = language(), dark = isTRUE(dark_mode()))
-    }, res = 96, bg = "transparent")
+    }, res = 96, bg = "transparent",
+    alt = shiny::reactive(tr("alt_outliers", language())))
 
     # The exclusions are not applied to the analysis in the app, so the code
     # that applies them is given instead.
@@ -190,8 +194,16 @@ mod_quality_server <- function(id, language, cpet_data, analysis,
       data <- cpet_data()
       shiny::req(data)
 
+      # The predicted maximal heart rate depends on the age.
+      corrected <- participant()
+      if (!is.null(corrected)) data@participant <- corrected
+
+      # The effort criteria use the averaged data, as in the report, so the
+      # two always give the same verdict.
+      a <- tryCatch(analysis(), error = function(e) NULL)
       assess_quality(data, rpe = rpe_value(), lactate = lactate_value(),
-                     language = language())
+                     language = language(),
+                     criteria_data = if (!is.null(a)) a@data)
     })
 
     # Render overall summary
@@ -328,14 +340,16 @@ mod_quality_server <- function(id, language, cpet_data, analysis,
         items[[length(items) + 1]] <- metric_row(
           label = tr_ui("vo2_slope", lang),
           value = sprintf("%.1f %s", pq@actual_vo2_slope, tr("unit_ml_min_w", lang)),
-          status = if (!is.null(pq@slope_acceptable) && pq@slope_acceptable) "ok" else "caution"
+          status = if (!is.null(pq@slope_acceptable) && pq@slope_acceptable) "ok" else "caution",
+          lang = lang
         )
 
         if (!is.null(pq@expected_vo2_slope)) {
           items[[length(items) + 1]] <- metric_row(
             label = tr("expected_slope", lang),
             value = sprintf("%.1f %s", pq@expected_vo2_slope, tr("unit_ml_min_w", lang)),
-            status = "neutral"
+            status = "neutral",
+            lang = lang
           )
         }
 
@@ -343,7 +357,8 @@ mod_quality_server <- function(id, language, cpet_data, analysis,
           items[[length(items) + 1]] <- metric_row(
             label = tr("deviation", lang),
             value = fmt_pct(pq@slope_deviation_pct, 1, lang, signed = TRUE),
-            status = if (abs(pq@slope_deviation_pct) <= 15) "ok" else "caution"
+            status = if (abs(pq@slope_deviation_pct) <= 15) "ok" else "caution",
+            lang = lang
           )
         }
       }
@@ -353,7 +368,8 @@ mod_quality_server <- function(id, language, cpet_data, analysis,
         items[[length(items) + 1]] <- metric_row(
           label = "R\u00B2",
           value = sprintf("%.3f", pq@r_squared),
-          status = if (pq@r_squared >= 0.90) "ok" else "caution"
+          status = if (pq@r_squared >= 0.90) "ok" else "caution",
+          lang = lang
         )
       }
 
@@ -363,7 +379,8 @@ mod_quality_server <- function(id, language, cpet_data, analysis,
         items[[length(items) + 1]] <- metric_row(
           label = tr("exercise_duration", lang),
           value = sprintf("%.1f %s", duration_min, tr("unit_minutes", lang)),
-          status = if (!is.null(pq@duration_optimal) && pq@duration_optimal) "ok" else "caution"
+          status = if (!is.null(pq@duration_optimal) && pq@duration_optimal) "ok" else "caution",
+          lang = lang
         )
       }
 
@@ -385,7 +402,8 @@ mod_quality_server <- function(id, language, cpet_data, analysis,
       items[[length(items) + 1]] <- metric_row(
         label = tr("aberrant_breaths", lang),
         value = sprintf("%s (n = %d)", fmt_pct(dq@pct_aberrant, 1, lang), dq@n_aberrant),
-        status = if (dq@aberrant_acceptable) "ok" else "caution"
+        status = if (dq@aberrant_acceptable) "ok" else "caution",
+        lang = lang
       )
 
       # Missing HR
@@ -393,7 +411,8 @@ mod_quality_server <- function(id, language, cpet_data, analysis,
         items[[length(items) + 1]] <- metric_row(
           label = tr("missing_hr", lang),
           value = fmt_pct(dq@pct_missing_hr, 1, lang),
-          status = if (!is.null(dq@hr_acceptable) && dq@hr_acceptable) "ok" else "caution"
+          status = if (!is.null(dq@hr_acceptable) && dq@hr_acceptable) "ok" else "caution",
+          lang = lang
         )
       }
 
@@ -402,7 +421,8 @@ mod_quality_server <- function(id, language, cpet_data, analysis,
         items[[length(items) + 1]] <- metric_row(
           label = tr("baseline_cv", lang),
           value = fmt_pct(dq@baseline_vo2_cv, 1, lang),
-          status = if (!is.null(dq@baseline_stable) && dq@baseline_stable) "ok" else "caution"
+          status = if (!is.null(dq@baseline_stable) && dq@baseline_stable) "ok" else "caution",
+          lang = lang
         )
       }
 
@@ -410,14 +430,16 @@ mod_quality_server <- function(id, language, cpet_data, analysis,
       items[[length(items) + 1]] <- metric_row(
         label = tr("calibration_drift", lang),
         value = if (dq@calibration_drift_detected) tr("detected", lang) else tr("not_detected", lang),
-        status = if (dq@calibration_drift_detected) "caution" else "ok"
+        status = if (dq@calibration_drift_detected) "caution" else "ok",
+        lang = lang
       )
 
       # Signal quality
       items[[length(items) + 1]] <- metric_row(
         label = tr("signal_quality", lang),
         value = tr(paste0("rating_", dq@signal_quality_rating), lang),
-        status = rating_status(dq@signal_quality_rating)
+        status = rating_status(dq@signal_quality_rating),
+        lang = lang
       )
 
       shiny::div(class = "check-list", items)
@@ -492,6 +514,8 @@ mod_quality_server <- function(id, language, cpet_data, analysis,
     # Return quality assessment
     list(
       quality = quality,
+      rpe = rpe_value,
+      lactate = lactate_value,
       excluded_rows = manual_excluded
     )
   })
@@ -512,7 +536,7 @@ criterion_item <- function(met, label, value, lang) {
   shiny::div(
     class = paste0("check-row check-", status),
     if (is.null(met)) {
-      shiny::icon("circle", class = "status-icon status-neutral")
+      decorative_icon("circle", class = "status-icon status-neutral")
     } else {
       status_icon(status)
     },
@@ -528,9 +552,15 @@ criterion_item <- function(met, label, value, lang) {
 #' @param label Metric label
 #' @param value Metric value
 #' @param status One of "ok", "caution", "alert" or "neutral"
+#' @param lang Language code
 #' @return Shiny tag
 #' @keywords internal
-metric_row <- function(label, value, status = "neutral") {
+metric_row <- function(label, value, status = "neutral", lang = "en") {
+  spoken <- switch(status,
+    ok = tr("status_within_limits", lang),
+    caution = ,
+    alert = tr("status_outside_limits", lang)
+  )
   shiny::div(
     class = paste0("check-row check-", status),
     if (identical(status, "neutral")) {
@@ -538,7 +568,10 @@ metric_row <- function(label, value, status = "neutral") {
     } else {
       status_icon(status)
     },
-    shiny::span(class = "check-label", label),
+    shiny::span(
+      class = "check-label", label,
+      if (!is.null(spoken)) shiny::span(class = "visually-hidden", paste0(" (", spoken, ")"))
+    ),
     shiny::span(class = "check-value", value)
   )
 }

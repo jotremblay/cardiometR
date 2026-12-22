@@ -4,7 +4,7 @@
 \alias{metric_row}
 \title{Create Metric Row}
 \usage{
-metric_row(label, value, status = "neutral")
+metric_row(label, value, status = "neutral", lang = "en")
 }
 \arguments{
 \item{label}{Metric label}
@@ -12,6 +12,8 @@ metric_row(label, value, status = "neutral")
 \item{value}{Metric value}
 
 \item{status}{One of "ok", "caution", "alert" or "neutral"}
+
+\item{lang}{Language code}
 }
 \value{
 Shiny tag

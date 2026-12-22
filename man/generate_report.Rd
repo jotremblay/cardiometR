@@ -14,7 +14,9 @@ generate_report(
   clinical_notes = NULL,
   interpretation = NULL,
   report_sections = NULL,
-  signature_date = NULL
+  signature_date = NULL,
+  rpe = NULL,
+  lactate = NULL
 )
 }
 \arguments{
@@ -42,6 +44,9 @@ When NULL, all sections with data are included.}
 
 \item{signature_date}{Optional Date stamped next to the physician signature
 (defaults to \code{Sys.Date()}).}
+
+\item{rpe, lactate}{Optional rating of perceived exertion (6-20) and peak blood
+lactate (mmol/L). They count as effort criteria in the validity statement.}
 }
 \value{
 Invisibly returns the output file path

@@ -35,7 +35,32 @@
 * The report prints the longitudinal section when it is selected and an earlier
   test is saved. Before, the figure was never printed.
 * The clinical notes checkbox is removed: notes were printed whether or not it
-  was selected.
+  was selected. The economy and pre-test checkboxes are removed too: the app has
+  no field for their data, so those sections were never printed.
+* A manual threshold correction is kept when a setting without effect on the
+  detection changes, such as a report section or the language. When another
+  averaging window or detection method removes it, a message says so.
+* The heart rate and power of a corrected threshold come from exercise breaths
+  only. They could come from recovery, at 0 W.
+* The clinical notes and the maximal voluntary ventilation are cleared when
+  another test is opened.
+* The predicted maximal heart rate on the Quality tab uses the corrected age.
+* The gas exchange plot is drawn. It was always empty.
+* Treadmill tests and tests without power no longer show an error in the
+  estimates, and keep the z-score of the peak VO2.
+* The threshold sliders have a name and a value for screen readers. The arrow
+  keys move them by one step, and the Tab key no longer changes their value.
+
+### Fixed in the PDF report
+
+* The report names the method of each threshold when the two differ, so a
+  corrected VT2 is identified as such.
+* The threshold section is printed when only VT2 was detected.
+* `generate_report()` gains `rpe` and `lactate`. The app passes the values
+  entered on the Quality tab, so the PDF and the app give the same verdict on
+  the effort.
+* `assess_quality()` gains `criteria_data`, the data used for the effort
+  criteria. The app passes the averaged data, as in the report.
 
 ## Bug fixes
 

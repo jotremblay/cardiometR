@@ -1,3 +1,6 @@
+# Stage duration used when the file does not show one, in seconds.
+default_stage_duration_s <- 180
+
 # The laboratory defaults. The form starts on them, "Reset" returns to them,
 # and a setting that differs from them is marked in its header.
 settings_defaults <- function() {
@@ -16,16 +19,16 @@ settings_defaults <- function() {
 
 # Report sections the operator can include, with their label keys. Clinical
 # notes are absent: they are printed whenever the operator has typed some.
+# The economy and pre-test sections are absent too: the app has no field that
+# supplies their data, so generate_report() could never print them.
 report_section_keys <- c(
   thresholds = "section_thresholds_toggle",
   graphs = "section_graphs_toggle",
   stage_table = "section_stage_table_toggle",
   athlete_profile = "report_section_athlete_profile",
   population_norms = "section_population_norms",
-  economy = "section_economy_toggle",
   longitudinal = "report_section_longitudinal",
   protocol_details = "section_protocol_toggle",
-  pretest = "section_pretest_toggle",
   estimates_caveats = "report_section_estimates_caveats"
 )
 
@@ -126,7 +129,7 @@ mod_settings_ui <- function(id, language = "en") {
           shiny::numericInput(
             ns("stage_duration"),
             label = label("stage_duration"),
-            value = 180,
+            value = default_stage_duration_s,
             min = 30,
             max = 600,
             step = 30,
@@ -270,6 +273,18 @@ mod_settings_server <- function(id, language, cpet_data = shiny::reactive(NULL),
   shiny::moduleServer(id, function(input, output, session) {
     defaults <- settings_defaults()
 
+    # Protocol values the form starts on for the open test.
+    protocol_start <- shiny::reactiveVal(list(
+      starting_intensity = NA, increment_size = NA,
+      stage_duration = default_stage_duration_s
+    ))
+    fill_protocol <- function() {
+      start <- protocol_start()
+      for (field in names(start)) {
+        shiny::updateNumericInput(session, field, value = start[[field]])
+      }
+    }
+
     # Auto-detect protocol when data changes
     shiny::observeEvent(cpet_data(), {
       data <- cpet_data()
@@ -285,23 +300,15 @@ mod_settings_server <- function(id, language, cpet_data = shiny::reactive(NULL),
         selected = config@modality
       )
 
-      if (!is.null(config@starting_intensity)) {
-        shiny::updateNumericInput(session, "starting_intensity",
-          value = config@starting_intensity
-        )
-      }
-
-      if (!is.null(config@increment_size)) {
-        shiny::updateNumericInput(session, "increment_size",
-          value = config@increment_size
-        )
-      }
-
-      if (!is.null(config@stage_duration_s)) {
-        shiny::updateNumericInput(session, "stage_duration",
-          value = config@stage_duration_s
-        )
-      }
+      # A field that was not detected returns to its default, so nothing
+      # stays from the previous test.
+      detected <- function(x, default) if (has_value(x)) x else default
+      protocol_start(list(
+        starting_intensity = detected(config@starting_intensity, NA),
+        increment_size = detected(config@increment_size, NA),
+        stage_duration = detected(config@stage_duration_s, default_stage_duration_s)
+      ))
+      fill_protocol()
     })
 
     # These two labels depend on the modality as well as on the language.
@@ -323,7 +330,11 @@ mod_settings_server <- function(id, language, cpet_data = shiny::reactive(NULL),
         averaging_window = input$avg_window %||% 30,
         threshold_methods = input$threshold_methods %||% c("v_slope"),
         protocol = input$protocol_type %||% "auto",
-        stage_duration = input$stage_duration %||% 180,
+        stage_duration = if (has_value(input$stage_duration)) {
+          input$stage_duration
+        } else {
+          default_stage_duration_s
+        },
         modality = input$modality %||% "cycling",
         starting_intensity = input$starting_intensity,
         increment_size = input$increment_size,
@@ -424,6 +435,7 @@ mod_settings_server <- function(id, language, cpet_data = shiny::reactive(NULL),
       shiny::updateSelectInput(session, "athlete_sport", selected = defaults$athlete_sport)
       shiny::updateSelectInput(session, "athlete_level", selected = defaults$athlete_level)
       shiny::updateNumericInput(session, "gross_efficiency", value = defaults$gross_efficiency)
+      fill_protocol()
     })
 
     # Dropdown choices for the new language. Passing `choices` without

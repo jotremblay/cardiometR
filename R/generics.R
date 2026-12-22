@@ -294,6 +294,8 @@ assess_data_quality <- new_generic("assess_data_quality", "x")
 #'     \item{lactate}{Optional lactate value for maximal criteria assessment}
 #'     \item{language}{Language of the data quality recommendations, `"en"`
 #'       (default) or `"fr"`}
+#'     \item{criteria_data}{CpetData used for the effort criteria, such as the
+#'       averaged data when `x` holds single breaths (NULL = use `x`)}
 #'   }
 #'
 #' @return A QualityAssessment S7 object

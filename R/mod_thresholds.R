@@ -95,10 +95,12 @@ threshold_step <- 10
 #'   `vt1_vo2`, `vt2_vo2`, the origin of each (`vt1_source`, `vt2_source`:
 #'   `"auto"`, `"manual"` or a method key) and an overall `source`.
 #' @param dark_mode Reactive flag, `TRUE` when plots are drawn on a dark surface.
+#' @param test Reactive that changes when another test is opened.
 #'
 #' @keywords internal
 mod_thresholds_server <- function(id, language, averaged_data, settings,
-                                  override, dark_mode = shiny::reactive(FALSE)) {
+                                  override, dark_mode = shiny::reactive(FALSE),
+                                  test = shiny::reactive(NULL)) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
 
@@ -137,7 +139,7 @@ mod_thresholds_server <- function(id, language, averaged_data, settings,
     vo2_range <- shiny::reactive({
       data <- averaged_data()
       if (is.null(data)) return(NULL)
-      vo2 <- data@breaths$vo2_ml
+      vo2 <- exercise_breaths(data)$vo2_ml
       vo2 <- vo2[is.finite(vo2)]
       if (length(vo2) < 2) return(NULL)
       range(vo2)
@@ -156,10 +158,31 @@ mod_thresholds_server <- function(id, language, averaged_data, settings,
 
     placeholder <- shiny::reactiveValues(vt1 = NULL, vt2 = NULL)
 
+    # Another test always starts without a correction.
+    detected_on <- NULL
+    shiny::observeEvent(test(), {
+      detected_on <<- NULL
+      override(NULL)
+    }, priority = 10)
+
     # New data or new methods: the previous correction no longer applies, and
     # the sliders start on the automatic proposal, so "adjust" means nudging
-    # the detection rather than starting from nothing.
+    # the detection rather than starting from nothing. The settings also hold
+    # choices that have no effect on the detection, such as the report
+    # sections; those must not remove a correction.
     shiny::observeEvent(list(auto_thresholds(), vo2_range()), {
+      data <- averaged_data()
+      basis <- list(
+        if (!is.null(data)) rlang::hash(data@breaths),
+        settings()$threshold_methods,
+        settings()$averaging_window
+      )
+      if (identical(basis, detected_on)) return()
+      if (!is.null(detected_on) && !is.null(override())) {
+        shiny::showNotification(tr("threshold_correction_removed", language()),
+                                type = "warning", duration = 10)
+      }
+      detected_on <<- basis
       override(NULL)
       rng <- vo2_range()
       th <- auto_thresholds()
@@ -295,13 +318,15 @@ mod_thresholds_server <- function(id, language, averaged_data, settings,
           shiny::tags$td(fmt_vo2(th, "vt2")),
           shiny::tags$td(
             if (kept) {
-              status_text("ok", tr("threshold_kept", lang))
+              shiny::span(`data-kept` = m, tabindex = "-1",
+                          status_text("ok", tr("threshold_kept", lang)))
             } else if (found) {
               shiny::tags$button(
                 type = "button",
                 class = "btn btn-outline-secondary btn-sm method-keep",
                 `aria-label` = paste(tr("threshold_keep", lang),
                                      threshold_method_label(m, lang)),
+                `data-keep` = m,
                 onclick = sprintf(
                   "Shiny.setInputValue('%s', '%s', {priority: 'event'})",
                   ns("keep_method"), m
@@ -354,7 +379,11 @@ mod_thresholds_server <- function(id, language, averaged_data, settings,
     height = function() {
       # The V-slope axes share one scale, so the plot is about square.
       if (identical(input$plot_view %||% "vslope", "panel")) 720 else plot_width() - 20
-    })
+    },
+    alt = shiny::reactive(tr(
+      if (identical(input$plot_view, "panel")) "alt_threshold_panel" else "alt_vslope",
+      language()
+    )))
 
     list(override = override)
   })
@@ -378,6 +407,47 @@ threshold_method_label <- function(method, language = "en") {
     petco2 = "PetCO\u2082",
     method
   )
+}
+
+
+#' Detection Method of Each Threshold, in Words
+#'
+#' One text when both thresholds have the same origin, and one per threshold
+#' otherwise, so a report never attributes a corrected value to a method.
+#'
+#' @param thresholds A [Thresholds] object, or `NULL`.
+#' @param language Language code.
+#' @return A character string, or `NULL` when no threshold is available.
+#'
+#' @keywords internal
+describe_threshold_methods <- function(thresholds, language = "en") {
+  if (is.null(thresholds)) return(NULL)
+  describe <- function(id) {
+    if (!has_value(S7::prop(thresholds, paste0(id, "_vo2")))) return(NULL)
+    method <- S7::prop(thresholds, paste0(id, "_method"))
+    if (is.null(method) || length(method) == 0L) return("V-slope")
+    if (identical(method, "manual")) return(tr("threshold_method_manual", language))
+    keys <- trimws(strsplit(method[[1L]], ",", fixed = TRUE)[[1L]])
+    paste(vapply(keys, threshold_method_label, character(1), language = language),
+          collapse = ", ")
+  }
+  text <- list(vt1 = describe("vt1"), vt2 = describe("vt2"))
+  text <- text[!vapply(text, is.null, logical(1))]
+  if (length(text) == 0L) return(NULL)
+  if (length(unique(text)) == 1L) return(text[[1L]])
+  paste(
+    vapply(names(text), function(id) {
+      sprintf("%s (%s)", text[[id]], tr(paste0(id, "_short"), language))
+    }, character(1)),
+    collapse = "; "
+  )
+}
+
+
+# Breaths of the exercise phase, or all breaths when no phase is identified.
+exercise_breaths <- function(data) {
+  breaths <- filter_exercise_data(data@breaths)
+  if (nrow(breaths) == 0L) data@breaths else breaths
 }
 
 
@@ -408,7 +478,9 @@ fmt_vo2 <- function(thresholds, which = c("vt1", "vt2")) {
 #'
 #' @keywords internal
 apply_threshold_override <- function(thresholds, override, data) {
-  breaths <- data@breaths
+  # During recovery VO2 passes through the same values at 0 W, so only the
+  # exercise breaths can give the heart rate and power of a threshold.
+  breaths <- exercise_breaths(data)
 
   # Value of one column at the breath whose VO2 is closest to a target.
   at_vo2 <- function(target, column) {
@@ -439,6 +511,7 @@ apply_threshold_override <- function(thresholds, override, data) {
   }
   vt1 <- point("vt1")
   vt2 <- point("vt2")
+  all_manual <- identical(vt1$method, "manual") && identical(vt2$method, "manual")
 
   Thresholds(
     vt1_vo2 = vt1$vo2,
@@ -449,7 +522,8 @@ apply_threshold_override <- function(thresholds, override, data) {
     vt2_hr = vt2$hr,
     vt2_power = vt2$power,
     vt2_method = vt2$method,
-    confidence = if (identical(method, "manual")) {
+    # One corrected threshold says nothing about the detection of the other.
+    confidence = if (all_manual) {
       "high"
     } else if (!is.null(thresholds)) {
       thresholds@confidence

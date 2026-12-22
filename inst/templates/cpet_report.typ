@@ -524,7 +524,7 @@
       #block(inset: (left: 5mm), stroke: (left: 0.5pt + rule_soft))[
         #text(size: 7pt, weight: 600, tracking: 0.7pt, fill: muted)[#upper[{{ftp_range}}]]
         #v(1mm)
-        #text(size: 8.5pt, fill: mid_ink)[0,72–0,77 × PAM]
+        #text(size: 8.5pt, fill: mid_ink)[{{ftp_factor}}]
         #v(1mm)
         #text(size: 15pt, weight: 700)[{{ftp_low}}–{{ftp_high}} W]
         #v(1.5mm)

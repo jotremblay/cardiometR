@@ -16,6 +16,8 @@ assess_quality(x, ...)
 \item{lactate}{Optional lactate value for maximal criteria assessment}
 \item{language}{Language of the data quality recommendations, \code{"en"}
 (default) or \code{"fr"}}
+\item{criteria_data}{CpetData used for the effort criteria, such as the
+averaged data when \code{x} holds single breaths (NULL = use \code{x})}
 }}
 }
 \value{

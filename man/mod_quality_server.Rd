@@ -9,7 +9,8 @@ mod_quality_server(
   language,
   cpet_data,
   analysis,
-  dark_mode = shiny::reactive(FALSE)
+  dark_mode = shiny::reactive(FALSE),
+  participant = shiny::reactive(NULL)
 )
 }
 \arguments{
@@ -22,11 +23,14 @@ mod_quality_server(
 \item{analysis}{Reactive CpetAnalysis object from results module.}
 
 \item{dark_mode}{Reactive flag, \code{TRUE} when plots are drawn on a dark surface.}
+
+\item{participant}{Reactive participant as corrected by the operator, or \code{NULL}.}
 }
 \value{
 A list with reactive values:
 \itemize{
 \item \code{quality}: Reactive QualityAssessment object.
+\item \code{rpe}, \code{lactate}: The two optional criteria, or \code{NULL}.
 }
 }
 \description{

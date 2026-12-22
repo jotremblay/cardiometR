@@ -78,7 +78,8 @@ app_server <- function(input, output, session) {
     averaged_data = results_result$averaged_data,
     settings = settings_result$settings,
     override = threshold_override,
-    dark_mode = dark_mode
+    dark_mode = dark_mode,
+    test = upload_result$cpet_data
   )
 
   # ---- Module: Plots ----
@@ -88,7 +89,8 @@ app_server <- function(input, output, session) {
     language,
     analysis = results_result$analysis,
     settings = settings_result$settings,
-    dark_mode = dark_mode
+    dark_mode = dark_mode,
+    test = upload_result$cpet_data
   )
 
   # ---- Module: Quality ----
@@ -98,7 +100,8 @@ app_server <- function(input, output, session) {
     language,
     cpet_data = upload_result$cpet_data,
     analysis = results_result$analysis,
-    dark_mode = dark_mode
+    dark_mode = dark_mode,
+    participant = participant_result$participant
   )
 
   # ---- Module: Report ----
@@ -107,7 +110,10 @@ app_server <- function(input, output, session) {
     "report",
     language,
     analysis = results_result$analysis,
-    settings = settings_result$settings
+    settings = settings_result$settings,
+    rpe = quality_result$rpe,
+    lactate = quality_result$lactate,
+    test = upload_result$cpet_data
   )
 
   # Whose test is open, and whether it can be read as maximal.
