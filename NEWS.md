@@ -30,6 +30,10 @@
 * The stage tables list every stage. They stopped at ten.
 * A file dropped anywhere on the outlined area is read.
 * The logo choices "Centre ÉPIC" and "None" are removed: the PDF ignored them.
+* A saved test is no longer compared with itself. The saved summary now includes
+  the test date, and only earlier tests are used.
+* The report prints the longitudinal section when it is selected and an earlier
+  test is saved. Before, the figure was never printed.
 * The clinical notes checkbox is removed: notes were printed whether or not it
   was selected.
 

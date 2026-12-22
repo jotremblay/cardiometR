@@ -440,3 +440,77 @@ test_that("mod_results_server renders ventilatory_indices_display", {
     }
   )
 })
+
+test_that("using a method changes only the threshold that the method detected", {
+  auto <- Thresholds(vt1_vo2 = 4299, vt1_method = "ve_vo2", vt2_vo2 = 4699,
+                     vt2_method = "end_tidal", confidence = "high")
+  data <- read_cpet(
+    system.file("extdata", "example_cosmed.xlsx", package = "cardiometR"),
+    quiet = TRUE
+  )
+  local_mocked_bindings(
+    detect_thresholds = function(x, methods, ...) {
+      if (length(methods) > 1) return(auto)
+      if (methods == "v_slope") Thresholds(vt1_vo2 = 4121) else Thresholds()
+    }
+  )
+  override <- shiny::reactiveVal(NULL)
+  shiny::testServer(
+    mod_thresholds_server,
+    args = list(
+      language = shiny::reactiveVal("en"),
+      averaged_data = shiny::reactive(data),
+      settings = shiny::reactive(list(averaging_window = 30,
+                                      threshold_methods = c("v_slope", "ve_vo2"))),
+      override = override
+    ),
+    {
+      session$setInputs(mode = "auto", vt1_vo2 = 4299, vt2_vo2 = 4699)
+      expect_null(override())
+
+      session$setInputs(mode = "compare", keep_method = "v_slope")
+      expect_equal(override()$vt1_vo2, 4121)
+      expect_identical(override()$vt1_source, "v_slope")
+      expect_equal(override()$vt2_vo2, 4699)
+      expect_identical(override()$vt2_source, "auto")
+
+      # An untouched slider is not a manual correction.
+      session$setInputs(mode = "adjust", vt1_vo2 = 4121, vt2_vo2 = 4699)
+      expect_identical(override()$vt1_source, "v_slope")
+      session$setInputs(vt2_vo2 = 4799)
+      expect_identical(override()$vt2_source, "manual")
+      expect_identical(override()$source, "manual")
+
+      session$setInputs(mode = "auto")
+      expect_null(override())
+    }
+  )
+})
+
+test_that("opening the sliders does not create an undetected threshold", {
+  data <- read_cpet(
+    system.file("extdata", "example_cosmed.xlsx", package = "cardiometR"),
+    quiet = TRUE
+  )
+  local_mocked_bindings(detect_thresholds = function(x, ...) Thresholds(vt2_vo2 = 4699))
+  override <- shiny::reactiveVal(NULL)
+  shiny::testServer(
+    mod_thresholds_server,
+    args = list(
+      language = shiny::reactiveVal("en"),
+      averaged_data = shiny::reactive(data),
+      settings = shiny::reactive(list(threshold_methods = "end_tidal")),
+      override = override
+    ),
+    {
+      session$flushReact()
+      start <- placeholder$vt1
+      expect_true(has_value(start))
+      session$setInputs(mode = "adjust", vt1_vo2 = start, vt2_vo2 = 4699)
+      expect_null(override())
+      session$setInputs(vt1_vo2 = start + 200)
+      expect_equal(override()$vt1_vo2, start + 200)
+      expect_identical(override()$vt2_source, "auto")
+    }
+  )
+})

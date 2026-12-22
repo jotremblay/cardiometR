@@ -40,11 +40,53 @@ longitudinal_cache_read <- function(participant_id) {
   store[[key]]
 }
 
+#' Saved summaries that can be compared with one test
+#'
+#' Leaves out the test itself and any later test, so a test that was saved is
+#' never compared with itself. Rows written before the test date was stored
+#' have no date; they are kept.
+#'
+#' @param participant_id A character participant identifier.
+#' @param test_date Date of the test being compared.
+#' @return A tibble with the most recent test last, or `NULL` when no row fits.
+#' @keywords internal
+longitudinal_prior <- function(participant_id, test_date) {
+  rows <- longitudinal_cache_read(participant_id)
+  if (is.null(rows) || nrow(rows) == 0L) return(NULL)
+  current <- if (length(test_date) == 1L) as.Date(test_date) else as.Date(NA)
+  if (!"test_date" %in% names(rows) || is.na(current)) return(rows)
+  dates <- as.Date(rows$test_date)
+  keep <- is.na(dates) | dates < current
+  rows <- rows[keep, , drop = FALSE]
+  rows <- rows[order(dates[keep], na.last = FALSE), , drop = FALSE]
+  if (nrow(rows) == 0L) NULL else rows
+}
+
+#' Analysis object that carries the values of a saved summary
+#'
+#' `plot_longitudinal_delta()` compares two analyses, but the cache holds only
+#' summary values. The current analysis is copied and those values replaced.
+#'
+#' @param analysis The current CpetAnalysis object.
+#' @param prior Rows from `longitudinal_prior()`; the last one is used.
+#' @return A CpetAnalysis object.
+#' @keywords internal
+longitudinal_prior_analysis <- function(analysis, prior) {
+  latest <- prior[nrow(prior), , drop = FALSE]
+  peaks <- analysis@peaks
+  peaks@vo2_kg_peak <- as.numeric(latest$vo2_peak)
+  analysis@peaks <- peaks
+  analysis@map_per_kg <- as.numeric(latest$map_per_kg)
+  analysis@ppo_watts <- as.numeric(latest$ppo)
+  analysis
+}
+
 #' Append a summary row to the cache, deduplicating by timestamp.
 #'
 #' @param participant_id A character participant identifier.
 #' @param summary_row A named list or 1-row tibble with fields `vo2_peak`,
-#'   `map_per_kg`, `ppo`, `weight_kg`, `age`, `sex`, `timestamp`.
+#'   `map_per_kg`, `ppo`, `weight_kg`, `age`, `sex`, `timestamp`, and
+#'   optionally `test_date` (text, `YYYY-MM-DD`).
 #' @return Invisibly, the updated tibble for the participant.
 #' @keywords internal
 longitudinal_cache_write <- function(participant_id, summary_row) {

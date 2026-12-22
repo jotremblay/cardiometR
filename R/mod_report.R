@@ -244,13 +244,24 @@ mod_report_server <- function(id, language, analysis, settings = shiny::reactive
       if (is_plain_template()) {
         return(notice("neutral", tr("template_plain_note", lang)))
       }
-      left_out <- setdiff(names(report_section_keys), settings()$report_sections)
-      if (length(left_out) == 0) return(NULL)
+      a <- analysis()
+      sections <- settings()$report_sections
+      # The PDF omits the longitudinal section when there is nothing to compare.
+      no_prior <- if ("longitudinal" %in% sections &&
+                      is.null(longitudinal_prior(a@data@participant@id,
+                                                 a@data@metadata@test_date))) {
+        shiny::p(tr("report_no_prior", lang))
+      }
+      left_out <- setdiff(names(report_section_keys), sections)
+      if (length(left_out) == 0) {
+        return(if (!is.null(no_prior)) notice("neutral", no_prior))
+      }
       # The number of omitted sections is not a fault; missing results are.
       status <- if (any(c("graphs", "thresholds") %in% left_out)) "caution" else "neutral"
       names <- vapply(report_section_keys[left_out], tr_ui, character(1), language = lang)
       notice(status, tr("report_omitted", lang),
-             shiny::p(paste0(paste(names, collapse = ", "), ".")))
+             shiny::p(paste0(paste(names, collapse = ", "), ".")),
+             no_prior)
     })
 
     # Preview content

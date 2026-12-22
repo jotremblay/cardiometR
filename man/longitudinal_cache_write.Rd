@@ -10,7 +10,8 @@ longitudinal_cache_write(participant_id, summary_row)
 \item{participant_id}{A character participant identifier.}
 
 \item{summary_row}{A named list or 1-row tibble with fields \code{vo2_peak},
-\code{map_per_kg}, \code{ppo}, \code{weight_kg}, \code{age}, \code{sex}, \code{timestamp}.}
+\code{map_per_kg}, \code{ppo}, \code{weight_kg}, \code{age}, \code{sex}, \code{timestamp}, and
+optionally \code{test_date} (text, \code{YYYY-MM-DD}).}
 }
 \value{
 Invisibly, the updated tibble for the participant.

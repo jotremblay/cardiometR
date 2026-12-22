@@ -117,6 +117,13 @@ generate_report <- function(analysis,
       ))
     }
   }
+  if (include_graphs && !graphs_enabled && "longitudinal" %in% report_sections) {
+    long_graph <- longitudinal_graph(analysis, language)
+    if (length(long_graph) > 0) {
+      on.exit(cleanup_temp_files(long_graph), add = TRUE)
+      template_data <- c(template_data, long_graph)
+    }
+  }
   template_data$has_graphs <- has_graphs
   template_data$graphs_missing <- graphs_missing
   template_data$graphs_missing_banner <- if (graphs_missing) {

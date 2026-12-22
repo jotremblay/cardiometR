@@ -91,16 +91,27 @@ generate_report_graphs <- function(analysis, language = "en",
                           "zscore_strip", w = 6.8, h = 2.6)
   if (!is.null(zstrip_file)) out$graph_zstrip <- zstrip_file
 
-  pid <- tryCatch(analysis@data@participant@id, error = function(e) "")
-  prior <- tryCatch(longitudinal_cache_read(pid), error = function(e) NULL)
-  if (is.data.frame(prior) && nrow(prior) > 0) {
-    long_file <- try_save(
-      plot_longitudinal_delta(analysis, prior, language = language),
-      "longitudinal_delta", w = 6.8, h = 3.2)
-    if (!is.null(long_file)) out$graph_longitudinal <- long_file
-  }
+  c(out, longitudinal_graph(analysis, language))
+}
 
-  out
+# Figure of the longitudinal section, as a one-item list, or an empty list when
+# no earlier test is saved. It is separate from the other figures because the
+# report prints it with its own section.
+longitudinal_graph <- function(analysis, language) {
+  prior <- tryCatch(
+    longitudinal_prior(analysis@data@participant@id,
+                       analysis@data@metadata@test_date),
+    error = function(e) NULL
+  )
+  if (is.null(prior)) return(list())
+  file <- tempfile("longitudinal_delta_", fileext = ".png")
+  tryCatch({
+    p <- plot_longitudinal_delta(analysis,
+                                 longitudinal_prior_analysis(analysis, prior),
+                                 language = language)
+    ggplot2::ggsave(file, p, width = 6.8, height = 3.2, dpi = 300)
+    list(graph_longitudinal = file)
+  }, error = function(e) list())
 }
 
 # ---- Phase 7 helpers --------------------------------------------------------
@@ -232,7 +243,8 @@ build_phase7_template_data <- function(analysis, language, report_sections,
   # Figure titles and captions live in the translation files; the report
   # only sees what is forwarded here.
   for (key in c("section_vo2_power_slope", "section_zscore_strip",
-                "caption_vo2_power_slope", "caption_zscore_strip")) {
+                "caption_vo2_power_slope", "caption_zscore_strip",
+                "section_longitudinal", "caption_longitudinal")) {
     out[[key]] <- escape_typst(tr(key, language))
   }
 
@@ -351,8 +363,10 @@ build_phase7_template_data <- function(analysis, language, report_sections,
 
   # Longitudinal gate: cache has prior entry
   has_long <- want("longitudinal")
-  prior <- tryCatch(longitudinal_cache_read(participant@id %||% ""),
-                    error = function(e) NULL)
+  prior <- tryCatch(
+    longitudinal_prior(participant@id, analysis@data@metadata@test_date),
+    error = function(e) NULL
+  )
   out$has_longitudinal <- isTRUE(has_long) && !is.null(prior) &&
     (is.data.frame(prior) && nrow(prior) > 0)
 

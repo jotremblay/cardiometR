@@ -532,7 +532,9 @@ table.dataTable.table-clean thead th {
 .dropzone .btn-file:hover { background: var(--accent-strong); }
 .dropzone .btn-file:focus-within { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .dropzone .progress { max-width: 20rem; height: 6px; margin: 0.875rem auto 0; font-size: 0; }
-.start.has-test .dropzone .progress { display: none; }
+.start.has-test .dropzone .progress,
+.start-file:has(.notice-alert) .progress { display: none; }
+.start-file .notice { margin-top: 1rem; }
 .dropzone-hint { max-width: 48ch; margin: 0 auto; color: var(--ink-soft); font-size: 0.875rem; }
 
 .reading-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 1rem; margin-bottom: 1rem; }

@@ -829,14 +829,24 @@ mod_results_server <- function(id, language, cpet_data, participant, settings,
 
     # -- Longitudinal panel ----------------------------------------------
 
+    # The last summary written, so a second click does not store the same
+    # test twice.
+    last_saved <- shiny::reactiveVal(NULL)
+
+    prior_tests <- function(a) {
+      tryCatch(
+        longitudinal_prior(a@data@participant@id, a@data@metadata@test_date),
+        error = function(e) NULL
+      )
+    }
+
     output$longitudinal_panel <- shiny::renderUI({
       a <- analysis()
       lang <- language()
       if (is.null(a)) return(NULL)
 
-      pid <- tryCatch(a@data@participant@id, error = function(e) NA_character_)
-      prior <- tryCatch(longitudinal_cache_read(pid), error = function(e) NULL)
-      has_prior <- !is.null(prior) && nrow(prior) > 0
+      is_saved <- identical(longitudinal_row(a), last_saved())
+      has_prior <- !is.null(prior_tests(a))
 
       shiny::div(
         class = "panel",
@@ -851,14 +861,11 @@ mod_results_server <- function(id, language, cpet_data, participant, settings,
         if (has_prior) {
           shiny::plotOutput(ns("longitudinal_plot"), height = "280px")
         } else {
-          shiny::p(class = "field-help", tr("no_prior_tests", lang))
+          shiny::p(class = "field-help",
+                   tr(if (is_saved) "only_this_test_saved" else "no_prior_tests", lang))
         }
       )
     })
-
-    # The last summary written, so a second click does not store the same
-    # test twice.
-    last_saved <- shiny::reactiveVal(NULL)
 
     shiny::observeEvent(input$save_longitudinal, {
       a <- analysis()
@@ -869,19 +876,13 @@ mod_results_server <- function(id, language, cpet_data, participant, settings,
         shiny::showNotification(tr("longitudinal_no_id", lang), type = "warning")
         return()
       }
-      row <- list(
-        vo2_peak = a@peaks@vo2_kg_peak %||% NA_real_,
-        map_per_kg = a@map_per_kg %||% NA_real_,
-        ppo = a@ppo_watts %||% NA_real_,
-        weight_kg = p@weight_kg,
-        age = as.numeric(p@age),
-        sex = as.character(p@sex)
-      )
-      key <- c(list(id = p@id, test_date = a@data@metadata@test_date), row)
-      if (!identical(key, last_saved())) {
+      row <- longitudinal_row(a)
+      if (!identical(row, last_saved())) {
         stored <- tryCatch({
           longitudinal_cache_write(
-            p@id, c(list(timestamp = format(Sys.time(), "%Y-%m-%dT%H:%M:%S")), row)
+            p@id,
+            c(list(timestamp = format(Sys.time(), "%Y-%m-%dT%H:%M:%S")),
+              row[names(row) != "id"])
           )
           TRUE
         }, error = function(e) {
@@ -892,7 +893,7 @@ mod_results_server <- function(id, language, cpet_data, participant, settings,
           shiny::showNotification(tr("longitudinal_failed", lang), type = "error")
           return()
         }
-        last_saved(key)
+        last_saved(row)
       }
       shiny::showNotification(tr("longitudinal_saved", lang), type = "message")
     }, ignoreInit = TRUE)
@@ -900,23 +901,10 @@ mod_results_server <- function(id, language, cpet_data, participant, settings,
     output$longitudinal_plot <- shiny::renderPlot({
       a <- analysis()
       shiny::req(a)
-      pid <- tryCatch(a@data@participant@id, error = function(e) NA_character_)
-      prior <- tryCatch(longitudinal_cache_read(pid), error = function(e) NULL)
+      prior <- prior_tests(a)
       shiny::req(prior)
-      # Take most recent prior as the "prior analysis" summary surrogate.
-      latest <- prior |> dplyr::slice_tail(n = 1)
-      # plot_longitudinal_delta expects an analysis-like object; since we only
-      # persisted summary fields, pass a minimal environment with the same
-      # accessors.
-      # Build a minimal prior analysis by cloning the current one and
-      # overwriting only the summary slots consumed by the plot helper.
-      prior_stub <- a
-      prior_stub@map_per_kg <- as.numeric(latest$map_per_kg[1])
-      prior_stub@ppo_watts <- as.numeric(latest$ppo[1])
-      prior_peaks <- a@peaks
-      prior_peaks@vo2_kg_peak <- as.numeric(latest$vo2_peak[1])
-      prior_stub@peaks <- prior_peaks
-      plot_longitudinal_delta(a, prior_stub, language = language(),
+      plot_longitudinal_delta(a, longitudinal_prior_analysis(a, prior),
+                              language = language(),
                               dark = isTRUE(dark_mode()))
     }, bg = "transparent")
 
@@ -925,4 +913,27 @@ mod_results_server <- function(id, language, cpet_data, participant, settings,
       averaged_data = averaged_data
     )
   })
+}
+
+
+#' Summary of One Test for the Longitudinal Cache
+#'
+#' @param a A CpetAnalysis object.
+#'
+#' @return A named list. `id` identifies the participant within the session
+#'   and is not written to the cache.
+#'
+#' @keywords internal
+longitudinal_row <- function(a) {
+  p <- a@data@participant
+  list(
+    id = p@id,
+    test_date = format(a@data@metadata@test_date),
+    vo2_peak = a@peaks@vo2_kg_peak %||% NA_real_,
+    map_per_kg = a@map_per_kg %||% NA_real_,
+    ppo = a@ppo_watts %||% NA_real_,
+    weight_kg = p@weight_kg,
+    age = as.numeric(p@age),
+    sex = as.character(p@sex)
+  )
 }
