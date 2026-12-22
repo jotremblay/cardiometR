@@ -525,6 +525,7 @@ analyze_stage_consistency <- function(breaths) {
 #' @usage NULL
 method(assess_data_quality, CpetData) <- function(x,
                                                    aberrant_threshold = 3,
+                                                   language = "en",
                                                    ...) {
   breaths <- x@breaths
   n_breaths <- nrow(breaths)
@@ -581,7 +582,8 @@ method(assess_data_quality, CpetData) <- function(x,
 
   # --- Recommendations ---
   recommendations <- generate_data_quality_recommendations(
-    pct_aberrant, pct_missing_hr, pct_missing_power, baseline_vo2_cv, drift_detected
+    pct_aberrant, pct_missing_hr, pct_missing_power, baseline_vo2_cv, drift_detected,
+    language = language
   )
 
   DataQualityReport(
@@ -830,40 +832,42 @@ calculate_overall_data_quality_score <- function(pct_aberrant, pct_missing_hr,
 #' @param pct_missing_power Percentage of missing power
 #' @param baseline_cv Baseline VO2 CV
 #' @param drift_detected Whether calibration drift was detected
+#' @param language Language code ("en" or "fr")
 #' @return List of recommendation strings
 #' @keywords internal
 generate_data_quality_recommendations <- function(pct_aberrant, pct_missing_hr,
                                                    pct_missing_power, baseline_cv,
-                                                   drift_detected) {
+                                                   drift_detected,
+                                                   language = "en") {
   recommendations <- list()
 
   if (!is.null(pct_aberrant) && pct_aberrant > 5) {
     recommendations <- c(recommendations,
-      "High percentage of aberrant breaths detected. Consider filtering outliers or reviewing mask seal.")
+      tr("rec_aberrant", language))
   }
 
   if (!is.null(pct_missing_hr) && pct_missing_hr > 10) {
     recommendations <- c(recommendations,
-      "Significant HR data gaps. Verify HR monitor connection and electrode placement.")
+      tr("rec_missing_hr", language))
   }
 
   if (!is.null(pct_missing_power) && pct_missing_power > 10) {
     recommendations <- c(recommendations,
-      "Power data incomplete. Check ergometer connection and calibration.")
+      tr("rec_missing_power", language))
   }
 
   if (!is.null(baseline_cv) && baseline_cv > 15) {
     recommendations <- c(recommendations,
-      "Unstable baseline VO2. Ensure adequate rest period and mask seal before exercise.")
+      tr("rec_baseline", language))
   }
 
   if (drift_detected) {
     recommendations <- c(recommendations,
-      "Potential calibration drift detected. Consider recalibrating before next test.")
+      tr("rec_drift", language))
   }
 
   if (length(recommendations) == 0) {
-    recommendations <- list("Data quality is acceptable. No specific recommendations.")
+    recommendations <- list(tr("rec_none", language))
   }
 
   recommendations
@@ -875,11 +879,12 @@ generate_data_quality_recommendations <- function(pct_aberrant, pct_missing_hr,
 #' @rdname assess_quality
 #' @name assess_quality-CpetData
 #' @usage NULL
-method(assess_quality, CpetData) <- function(x, rpe = NULL, lactate = NULL, ...) {
+method(assess_quality, CpetData) <- function(x, rpe = NULL, lactate = NULL,
+                                             language = "en", ...) {
   # Get individual assessments
   exercise_criteria <- assess_maximal_criteria(x, rpe = rpe, lactate = lactate)
   protocol_quality <- assess_protocol_quality(x)
-  data_quality <- assess_data_quality(x)
+  data_quality <- assess_data_quality(x, language = language)
 
   # Calculate overall score (weighted average)
   # Exercise criteria: 40%, Protocol: 30%, Data: 30%

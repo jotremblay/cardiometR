@@ -38,104 +38,73 @@ plot_type_choices <- function(language) {
 #' @return A Shiny UI element.
 #'
 #' @keywords internal
-mod_plots_ui <- function(id, language = "en", secondary_id = NULL,
-                         thresholds_id = NULL) {
+mod_plots_ui <- function(id, language = "en") {
   ns <- shiny::NS(id)
 
-  static_cond <- paste(
-    "['panel', 'threshold_panel', 'vent_indices', 'outliers', 'percentile'].indexOf(input.plot_type) !== -1"
-  )
-  plotly_cond <- paste(
-    "['panel', 'threshold_panel', 'vent_indices', 'outliers', 'percentile'].indexOf(input.plot_type) === -1"
-  )
+  static_types <- "['panel', 'threshold_panel', 'vent_indices', 'outliers', 'percentile']"
 
-  plots_card <- bslib::card(
-    fill = TRUE,
-    bslib::card_header(
-      class = "d-flex flex-wrap justify-content-between align-items-center gap-2",
-      shiny::span(
-        shiny::icon("chart-line"),
-        shiny::span(id = ns("plots_header"), tr("section_graphs", language))
-      ),
+  shiny::div(
+    class = "panel",
+    shiny::div(
+      class = "panel-head plot-toolbar",
       shiny::div(
-        class = "plot-toolbar",
+        class = "plot-choice",
         shiny::selectInput(
           ns("plot_type"),
-          label = NULL,
+          label = i18n_text("plot_choice", language, class = "visually-hidden"),
           choices = plot_type_choices(language),
           selected = "panel",
-          width = "215px"
-        ),
+          width = "260px"
+        )
+      ),
+      shiny::div(
+        class = "plot-export",
         shiny::selectInput(
           ns("download_format"),
-          label = NULL,
+          label = i18n_text("download_format", language, class = "visually-hidden"),
           choices = c("PNG" = "png", "SVG" = "svg"),
-          width = "95px"
+          width = "90px"
         ),
         shiny::downloadButton(
           ns("download_plot"),
-          label = NULL,
-          icon = shiny::icon("download"),
-          class = "btn-outline-secondary",
-          title = tr("export", language),
-          `aria-label` = tr("export", language)
+          label = i18n_text("export", language),
+          icon = NULL,
+          class = "btn-outline-secondary"
         )
       )
     ),
-    bslib::card_body(
-      class = "p-0",
-      shiny::conditionalPanel(
-        condition = "input.plot_type == 'panel'",
-        ns = ns,
-        shiny::div(
-          class = "plot-panel-controls",
-          shiny::checkboxInput(ns("include_phases"), tr("show_phases_toggle", language), value = FALSE),
-          shiny::checkboxInput(ns("show_rf_isolines"), tr("show_rf_toggle", language), value = FALSE),
-          shiny::div(
-            style = "width: 130px;",
-            htmltools::tagQuery(
-              shiny::numericInput(
-                ns("mvv_input"),
-                label = NULL,
-                value = NA_real_,
-                min = 20,
-                max = 350,
-                step = 5
-              )
-            )$find("input")$addAttrs(
-              placeholder = tr("mvv_input_placeholder", language),
-              `aria-label` = tr("mvv_input_placeholder", language)
-            )$allTags()
-          )
-        )
-      ),
+    shiny::conditionalPanel(
+      condition = "input.plot_type == 'panel'",
+      ns = ns,
       shiny::div(
-        class = "p-2",
-        shiny::conditionalPanel(
-          condition = static_cond,
-          ns = ns,
-          shiny::div(
-            id = ns("static_plot_wrap"),
-            class = "plot-container",
-            shiny::plotOutput(ns("static_plot"), height = "auto")
-          )
-        ),
-        shiny::conditionalPanel(
-          condition = plotly_cond,
-          ns = ns,
-          shiny::div(
-            class = "plot-container",
-            plotly::plotlyOutput(ns("interactive_plot"), height = "550px")
-          )
+        class = "plot-options",
+        shiny::checkboxInput(ns("include_phases"),
+                             i18n_text("show_phases_toggle", language), value = FALSE),
+        shiny::checkboxInput(ns("show_rf_isolines"),
+                             i18n_text("show_rf_toggle", language), value = FALSE),
+        shiny::numericInput(
+          ns("mvv_input"),
+          label = i18n_text("mvv_input_label", language),
+          value = NA_real_, min = 20, max = 350, step = 5, width = "auto"
         )
       )
+    ),
+    shiny::conditionalPanel(
+      condition = paste0(static_types, ".indexOf(input.plot_type) !== -1"),
+      ns = ns,
+      shiny::div(
+        class = "plot-container",
+        shiny::plotOutput(ns("static_plot"), height = "auto")
+      )
+    ),
+    shiny::conditionalPanel(
+      condition = paste0(static_types, ".indexOf(input.plot_type) === -1"),
+      ns = ns,
+      shiny::div(
+        class = "plot-container",
+        plotly::plotlyOutput(ns("interactive_plot"), height = "550px")
+      )
     )
-  )
-
-  shiny::tagList(
-    plots_card,
-    if (!is.null(thresholds_id)) mod_thresholds_ui(thresholds_id, language),
-    if (!is.null(secondary_id)) mod_results_secondary_ui(secondary_id)
   )
 }
 
@@ -145,6 +114,7 @@ mod_plots_ui <- function(id, language = "en", secondary_id = NULL,
 #' @param language Reactive language value.
 #' @param analysis Reactive CpetAnalysis object from results module.
 #' @param settings Reactive settings list from settings module (optional).
+#' @param dark_mode Reactive flag, `TRUE` when plots are drawn on a dark surface.
 #'
 #' @keywords internal
 mod_plots_server <- function(id, language, analysis, settings = NULL,
@@ -230,13 +200,6 @@ mod_plots_server <- function(id, language, analysis, settings = NULL,
       )
     })
 
-    shiny::observeEvent(input$plot_type, {
-      session$sendCustomMessage("toggle_plot_narrow", list(
-        id = ns("static_plot_wrap"),
-        narrow = identical(input$plot_type, "threshold_panel")
-      ))
-    }, ignoreNULL = FALSE)
-
     output$static_plot <- shiny::renderPlot(
       {
         shiny::req(input$plot_type %in% static_types)
@@ -249,17 +212,19 @@ mod_plots_server <- function(id, language, analysis, settings = NULL,
       width = function() {
         cw <- session$clientData[[paste0("output_", ns("static_plot"), "_width")]] %||% 740
         cap <- switch(input$plot_type %||% "panel",
-          threshold_panel = 440,
-          panel = 740,
+          threshold_panel = 520,
+          panel = 940,
           percentile = 680,
           cw
         )
-        max(260, min(cw, cap))
+        # Nine panels are unreadable below 700 px; the container then scrolls.
+        floor <- if (identical(input$plot_type %||% "panel", "panel")) 700 else 260
+        max(floor, min(cw, cap))
       },
       height = function() {
         switch(input$plot_type %||% "panel",
-          panel = 680,
-          threshold_panel = 660,
+          panel = 740,
+          threshold_panel = 720,
           vent_indices = 360,
           outliers = 420,
           percentile = 240,
@@ -283,13 +248,7 @@ mod_plots_server <- function(id, language, analysis, settings = NULL,
         choices = plot_type_choices(lang),
         selected = input$plot_type %||% "panel"
       )
-      shiny::updateCheckboxInput(session, "include_phases", label = tr("show_phases_toggle", lang))
-      shiny::updateCheckboxInput(session, "show_rf_isolines", label = tr("show_rf_toggle", lang))
-      session$sendCustomMessage("update_text", as.list(stats::setNames(
-        tr("section_graphs", lang),
-        ns("plots_header")
-      )))
-    })
+    }, ignoreInit = TRUE)
 
     output$download_plot <- shiny::downloadHandler(
       filename = function() {

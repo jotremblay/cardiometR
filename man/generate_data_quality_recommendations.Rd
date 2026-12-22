@@ -9,7 +9,8 @@ generate_data_quality_recommendations(
   pct_missing_hr,
   pct_missing_power,
   baseline_cv,
-  drift_detected
+  drift_detected,
+  language = "en"
 )
 }
 \arguments{
@@ -22,6 +23,8 @@ generate_data_quality_recommendations(
 \item{baseline_cv}{Baseline VO2 CV}
 
 \item{drift_detected}{Whether calibration drift was detected}
+
+\item{language}{Language code ("en" or "fr")}
 }
 \value{
 List of recommendation strings

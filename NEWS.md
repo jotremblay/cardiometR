@@ -1,5 +1,38 @@
 # cardiometR (development version)
 
+## Shiny app: new interface
+
+* The Results tab opens on the peak values and a threshold scale, which places
+  VT1 and VT2 between 0 and the peak VO2. The other results are divided into
+  four views: overview, thresholds, comparison and stages.
+* A header on every tab after Upload shows the participant, the test date, the
+  effort level and the data quality score.
+* The Upload tab starts on one large drop area and an example test. A file that
+  cannot be read leaves a message on the page, with what to check.
+* Tabs that need a test show a prompt to open one instead of empty cards.
+* The section checklist is on the Report tab, beside the preview. The preview
+  shows figures and thresholds only when the PDF will contain them, and lists
+  the sections that the PDF leaves out.
+* All interface text follows the language toggle, including quality
+  recommendations (`assess_quality()` and `assess_data_quality()` gain a
+  `language` argument, `"en"` by default).
+* Text and status colours reach a contrast ratio of at least 4.5:1, statuses
+  have a different icon as well as a different colour, and the layout adapts to
+  a phone.
+
+### Fixed in the app
+
+* "Keep" on a detection method now changes the threshold that the method
+  detected. Before, a method that detected only one threshold had no effect.
+* The percentages of the peak VO2 at the thresholds use the same peak value
+  everywhere. Two tables could differ by one point.
+* A changed setting is marked, and "Reset" restores the initial values.
+* The stage tables list every stage. They stopped at ten.
+* A file dropped anywhere on the outlined area is read.
+* The logo choices "Centre ÉPIC" and "None" are removed: the PDF ignored them.
+* The clinical notes checkbox is removed: notes were printed whether or not it
+  was selected.
+
 ## Bug fixes
 
 * `compute_map_kuipers()` no longer treats a partial last stage as complete.

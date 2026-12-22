@@ -4,7 +4,13 @@
 \alias{mod_quality_server}
 \title{Quality Assessment Module Server}
 \usage{
-mod_quality_server(id, language, cpet_data, analysis)
+mod_quality_server(
+  id,
+  language,
+  cpet_data,
+  analysis,
+  dark_mode = shiny::reactive(FALSE)
+)
 }
 \arguments{
 \item{id}{Module namespace ID.}
@@ -14,6 +20,8 @@ mod_quality_server(id, language, cpet_data, analysis)
 \item{cpet_data}{Reactive CpetData object from upload module.}
 
 \item{analysis}{Reactive CpetAnalysis object from results module.}
+
+\item{dark_mode}{Reactive flag, \code{TRUE} when plots are drawn on a dark surface.}
 }
 \value{
 A list with reactive values:

@@ -292,6 +292,8 @@ assess_data_quality <- new_generic("assess_data_quality", "x")
 #'   \describe{
 #'     \item{rpe}{Optional RPE value for maximal criteria assessment}
 #'     \item{lactate}{Optional lactate value for maximal criteria assessment}
+#'     \item{language}{Language of the data quality recommendations, `"en"`
+#'       (default) or `"fr"`}
 #'   }
 #'
 #' @return A QualityAssessment S7 object

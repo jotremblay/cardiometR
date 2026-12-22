@@ -12,6 +12,8 @@ mod_report_server(id, language, analysis, settings = shiny::reactive(list()))
 \item{language}{Reactive language value.}
 
 \item{analysis}{Reactive CpetAnalysis object from results module.}
+
+\item{settings}{Reactive settings list from the settings module.}
 }
 \description{
 Report Module Server

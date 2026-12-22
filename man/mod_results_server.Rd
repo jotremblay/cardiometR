@@ -27,6 +27,10 @@ mod_results_server(
 \item{settings}{Reactive settings list from settings module.}
 
 \item{prediction_source}{Reactive prediction equation source ("jones" or "prefaut").}
+
+\item{dark_mode}{Reactive flag, \code{TRUE} when plots are drawn on a dark surface.}
+
+\item{threshold_override}{Reactive manual threshold correction, or \code{NULL}.}
 }
 \value{
 A list with reactive values:

@@ -1836,10 +1836,10 @@ plot_zscore_strip <- function(analysis,
     dplyr::mutate(
       label = dplyr::if_else(
         is.finite(.data$z),
-        sprintf("z = %+.2f (%s %.0f)",
+        sprintf("z = %+.2f (%s %s)",
                 .data$z,
-                if (language == "fr") "p" else "pct",
-                percentile_from_z(.data$z)),
+                if (language == "fr") "perc." else "pct",
+                vapply(percentile_from_z(.data$z), fmt_percentile, character(1))),
         tr("insufficient_stratum_data", language)
       )
     )

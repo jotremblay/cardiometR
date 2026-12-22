@@ -4,16 +4,14 @@
 \alias{metric_row}
 \title{Create Metric Row}
 \usage{
-metric_row(label, value, status = "secondary", bold = FALSE)
+metric_row(label, value, status = "neutral")
 }
 \arguments{
 \item{label}{Metric label}
 
 \item{value}{Metric value}
 
-\item{status}{Bootstrap color (success, warning, danger, etc.)}
-
-\item{bold}{Whether to bold the value}
+\item{status}{One of "ok", "caution", "alert" or "neutral"}
 }
 \value{
 Shiny tag

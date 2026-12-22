@@ -14,45 +14,24 @@ app_server <- function(input, output, session) {
   # Reactive language state
   language <- shiny::reactiveVal(getOption("cardiometR.language", "fr"))
 
-  # Language toggle handler
-  # Nav tabs updated via JS custom message handler; dropdowns updated
-  # via updateSelectInput/updateRadioButtons in each module server.
+  # Static text is replaced in the browser (see app.js); modules only update
+  # the content they render themselves and the choices of their dropdowns.
   shiny::observeEvent(input$lang_switch, {
-    current <- language()
-    new_lang <- if (current == "en") "fr" else "en"
+    new_lang <- if (language() == "en") "fr" else "en"
     language(new_lang)
-
-    # Update the toggle button label
-    shiny::updateActionButton(
-      session,
-      "lang_switch",
-      label = if (new_lang == "en") "FR" else "EN"
-    )
-
-    # Update nav tab labels dynamically via JS
-    tab_labels <- list(
-      upload = tr("nav_upload", new_lang),
-      configure = tr("nav_configure", new_lang),
-      results = tr("nav_results", new_lang),
-      quality = tr("nav_quality", new_lang),
-      report = tr("nav_report", new_lang)
-    )
-    session$sendCustomMessage("update_nav_labels", tab_labels)
-
-    # Update back_to_upload button label
-    shiny::updateActionButton(session, "back_to_upload", label = tr("back_to_upload", new_lang))
-
-    # Show a notification about the language change
-    shiny::showNotification(
-      tr("language_changed", new_lang),
-      type = "message",
-      duration = 3
-    )
+    session$sendCustomMessage("set_language", list(
+      language = new_lang,
+      labels = ui_labels(new_lang)
+    ))
   })
 
   # ---- Module: Upload ----
   # Returns: list(cpet_data = reactive(), validation = reactive())
   upload_result <- mod_upload_server("upload", language)
+
+  # Tabs other than the first stay on their prompt until this is TRUE.
+  output$has_test <- shiny::reactive(!is.null(upload_result$cpet_data()))
+  shiny::outputOptions(output, "has_test", suspendWhenHidden = FALSE)
 
   # ---- Module: Participant ----
   # Returns: list(participant = reactive())
@@ -118,7 +97,8 @@ app_server <- function(input, output, session) {
     "quality",
     language,
     cpet_data = upload_result$cpet_data,
-    analysis = results_result$analysis
+    analysis = results_result$analysis,
+    dark_mode = dark_mode
   )
 
   # ---- Module: Report ----
@@ -130,18 +110,15 @@ app_server <- function(input, output, session) {
     settings = settings_result$settings
   )
 
-  # Back to Upload button handler
-  shiny::observeEvent(input$back_to_upload, {
-    bslib::nav_select("main_navbar", "upload")
+  # Whose test is open, and whether it can be read as maximal.
+  output$test_header <- shiny::renderUI({
+    data <- upload_result$cpet_data()
+    shiny::req(data)
+    test_header(
+      participant = participant_result$participant() %||% data@participant,
+      metadata = data@metadata,
+      quality = tryCatch(quality_result$quality(), error = function(e) NULL),
+      language = language()
+    )
   })
-
-  # The operator decides when to move on, so they can read the validation
-  # report first.
-  shiny::observeEvent(upload_result$go_configure(), {
-    bslib::nav_select("main_navbar", "configure")
-  }, ignoreInit = TRUE)
-
-  shiny::observeEvent(settings_result$go_results(), {
-    bslib::nav_select("main_navbar", "results")
-  }, ignoreInit = TRUE)
 }

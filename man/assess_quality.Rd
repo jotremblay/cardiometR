@@ -14,6 +14,8 @@ assess_quality(x, ...)
 \describe{
 \item{rpe}{Optional RPE value for maximal criteria assessment}
 \item{lactate}{Optional lactate value for maximal criteria assessment}
+\item{language}{Language of the data quality recommendations, \code{"en"}
+(default) or \code{"fr"}}
 }}
 }
 \value{

@@ -34,6 +34,7 @@ R/
 ├── report-typst.R            # Typst render helpers
 ├── i18n.R                    # Translation helpers (tr())
 ├── run_app.R / app_*.R       # Shiny launcher and shell
+├── app_components.R          # Shared UI components (metric_cell, notice, i18n_text, …)
 ├── mod_*.R                   # Shiny modules
 └── utils.R                   # Shared helpers (filter_exercise_data, …)
 ```
@@ -42,7 +43,8 @@ R/
 - All user-facing text via `tr(key, language)` helper function
 - Labels stored in `inst/translations/labels_{en,fr}.yml`
 - Reports support "en" and "fr" languages via ReportConfig class
-- Shiny app has language toggle
+- Shiny app has language toggle. Static UI text uses `i18n_text(key, language)`;
+  `inst/app/www/app.js` replaces it when the language changes
 
 ## CPET Analysis Standards
 - Follow ATS/ACCP Guidelines (DOI: 10.1164/rccm.167.2.211)

@@ -11,87 +11,77 @@
 #' @keywords internal
 mod_thresholds_ui <- function(id, language = "en") {
   ns <- shiny::NS(id)
+  label <- function(key) i18n_text(key, language)
 
-  bslib::card(
-    class = "threshold-review",
-    bslib::card_header(
-      class = "d-flex flex-wrap align-items-center gap-2",
-      shiny::span(
-        shiny::icon("crosshairs"),
-        shiny::span(id = ns("review_header"), tr("threshold_review", language))
-      ),
+  shiny::div(
+    class = "panel",
+    shiny::div(
+      class = "panel-head",
+      i18n_text("threshold_review", language, shiny::h2, class = "panel-title"),
       shiny::div(
-        class = "ms-auto segmented-control",
+        class = "segmented-control",
         shiny::radioButtons(
           ns("mode"),
-          label = NULL,
-          choices = stats::setNames(
-            c("auto", "adjust", "compare"),
-            c(tr("threshold_mode_auto", language),
-              tr("threshold_mode_adjust", language),
-              tr("threshold_mode_compare", language))
-          ),
+          label = i18n_text("threshold_review", language, class = "visually-hidden"),
+          choiceNames = list(label("threshold_mode_auto"), label("threshold_mode_adjust"),
+                             label("threshold_mode_compare")),
+          choiceValues = c("auto", "adjust", "compare"),
           selected = "auto",
           inline = TRUE
         )
       )
     ),
-    bslib::card_body(
-      shiny::uiOutput(ns("mode_banner")),
-
-      shiny::conditionalPanel(
-        condition = "input.mode == 'compare'",
-        ns = ns,
-        shiny::uiOutput(ns("method_cards"))
-      ),
-
+    bslib::layout_columns(
+      col_widths = bslib::breakpoints(sm = 12, lg = c(7, 5)),
+      fill = FALSE,
+      class = "align-items-start",
       shiny::div(
-        class = "d-flex justify-content-end mb-2 segmented-control",
-        shiny::radioButtons(
-          ns("plot_view"),
-          label = NULL,
-          choices = stats::setNames(
-            c("vslope", "panel"),
-            c("V-slope", tr("threshold_panel_view", language))
-          ),
-          selected = "vslope",
-          inline = TRUE
+        shiny::div(
+          class = "segmented-control",
+          shiny::radioButtons(
+            ns("plot_view"),
+            label = i18n_text("plot_choice", language, class = "visually-hidden"),
+            choiceNames = list("V-slope", label("threshold_panel_view")),
+            choiceValues = c("vslope", "panel"),
+            selected = "vslope",
+            inline = TRUE
+          )
+        ),
+        shiny::div(
+          class = "plot-container",
+          shiny::plotOutput(ns("vslope_plot"), height = "auto")
         )
       ),
-
       shiny::div(
-        class = "plot-container plot-narrow",
-        shiny::plotOutput(ns("vslope_plot"), height = "auto")
-      ),
-
-      shiny::conditionalPanel(
-        condition = "input.mode == 'adjust'",
-        ns = ns,
-        shiny::div(
-          class = "threshold-handles",
+        class = "stack",
+        shiny::uiOutput(ns("mode_banner")),
+        shiny::conditionalPanel(
+          condition = "input.mode == 'compare'",
+          ns = ns,
+          shiny::uiOutput(ns("method_cards"))
+        ),
+        shiny::conditionalPanel(
+          condition = "input.mode == 'adjust'",
+          ns = ns,
           shiny::sliderInput(
             ns("vt1_vo2"),
-            label = tr("vt1_short", language),
-            min = 0, max = 1, value = 0, step = 10, width = "100%"
+            label = shiny::tagList(label("vt1_short"), " (mL/min)"),
+            min = 0, max = 1, value = 0, step = threshold_step, ticks = FALSE, sep = "", width = "100%"
           ),
           shiny::sliderInput(
             ns("vt2_vo2"),
-            label = tr("vt2_short", language),
-            min = 0, max = 1, value = 1, step = 10, width = "100%"
+            label = shiny::tagList(label("vt2_short"), " (mL/min)"),
+            min = 0, max = 1, value = 1, step = threshold_step, ticks = FALSE, sep = "", width = "100%"
           )
-        )
-      ),
-
-      shiny::uiOutput(ns("readout")),
-      shiny::tags$small(
-        class = "text-muted d-block",
-        shiny::textOutput(ns("mode_blurb"), inline = TRUE),
-        " ",
-        shiny::span(id = ns("audit_note"), tr("threshold_audit_note", language))
+        ),
+        i18n_text("threshold_audit_note", language, shiny::p, class = "field-help")
       )
     )
   )
 }
+
+# Slider step, in mL/min.
+threshold_step <- 10
 
 
 #' Threshold Review Module Server
@@ -101,7 +91,10 @@ mod_thresholds_ui <- function(id, language = "en") {
 #' @param averaged_data Reactive averaged `CpetData`, or NULL.
 #' @param settings Reactive settings list from the settings module.
 #' @param override A `reactiveVal` the module writes the manual correction
-#'   into. `NULL` means the automatic detection stands.
+#'   into. `NULL` means the automatic detection stands. Otherwise a list with
+#'   `vt1_vo2`, `vt2_vo2`, the origin of each (`vt1_source`, `vt2_source`:
+#'   `"auto"`, `"manual"` or a method key) and an overall `source`.
+#' @param dark_mode Reactive flag, `TRUE` when plots are drawn on a dark surface.
 #'
 #' @keywords internal
 mod_thresholds_server <- function(id, language, averaged_data, settings,
@@ -150,61 +143,111 @@ mod_thresholds_server <- function(id, language, averaged_data, settings,
       range(vo2)
     })
 
-    # The sliders start on the automatic proposal, so "adjust" means
-    # nudging the detection rather than starting from nothing.
+    # The slider grid is anchored on the value it shows. Otherwise the step
+    # would round the detected value, and an untouched slider would look like
+    # a manual correction.
+    set_slider <- function(id, value) {
+      rng <- vo2_range()
+      value <- round(value)
+      low <- value - threshold_step * floor((value - rng[1]) / threshold_step)
+      shiny::updateSliderInput(session, id, min = low, max = round(rng[2]),
+                               value = value)
+    }
+
+    placeholder <- shiny::reactiveValues(vt1 = NULL, vt2 = NULL)
+
+    # New data or new methods: the previous correction no longer applies, and
+    # the sliders start on the automatic proposal, so "adjust" means nudging
+    # the detection rather than starting from nothing.
     shiny::observeEvent(list(auto_thresholds(), vo2_range()), {
+      override(NULL)
       rng <- vo2_range()
       th <- auto_thresholds()
       if (is.null(rng) || is.null(th)) return()
 
-      vt1 <- th@vt1_vo2 %||% (rng[1] + diff(rng) * 0.4)
-      vt2 <- th@vt2_vo2 %||% (rng[1] + diff(rng) * 0.75)
-      if (!is.finite(vt1)) vt1 <- rng[1] + diff(rng) * 0.4
-      if (!is.finite(vt2)) vt2 <- rng[1] + diff(rng) * 0.75
-
-      shiny::updateSliderInput(session, "vt1_vo2",
-                               min = round(rng[1]), max = round(rng[2]),
-                               value = round(vt1))
-      shiny::updateSliderInput(session, "vt2_vo2",
-                               min = round(rng[1]), max = round(rng[2]),
-                               value = round(vt2))
+      start <- c(vt1 = 0.4, vt2 = 0.75)
+      for (id in names(start)) {
+        detected <- S7::prop(th, paste0(id, "_vo2"))
+        # A slider needs a position even when nothing was detected. That
+        # position is remembered, so it is never taken for a threshold.
+        placeholder[[id]] <- if (!has_value(detected)) round(rng[1] + diff(rng) * start[[id]])
+        set_slider(paste0(id, "_vo2"), if (has_value(detected)) detected else placeholder[[id]])
+      }
     })
 
-    # Nothing is overridden until the operator leaves automatic mode.
-    shiny::observeEvent(
-      list(input$mode, input$vt1_vo2, input$vt2_vo2, input$keep_method),
-      {
-        mode <- input$mode %||% "auto"
-        if (identical(mode, "auto")) {
-          override(NULL)
-          return()
-        }
-        if (identical(mode, "adjust")) {
-          if (is.null(input$vt1_vo2) || is.null(input$vt2_vo2)) return()
-          override(list(
-            vt1_vo2 = input$vt1_vo2,
-            vt2_vo2 = input$vt2_vo2,
-            source = "manual"
-          ))
-        }
+    # Value and origin of one threshold as it stands now.
+    in_force <- function(id) {
+      field <- paste0(id, "_vo2")
+      ov <- override()
+      if (!is.null(ov)) {
+        return(list(vo2 = ov[[field]], source = ov[[paste0(id, "_source")]]))
       }
-    )
+      th <- auto_thresholds()
+      list(vo2 = if (!is.null(th)) S7::prop(th, field), source = "auto")
+    }
 
-    # "Retenir" on a method card adopts that method's estimate.
+    # Store the pair, or clear the override when both are the detected values.
+    store <- function(vt1, vt2) {
+      sources <- c(vt1$source, vt2$source)
+      if (all(sources == "auto")) {
+        override(NULL)
+        return()
+      }
+      override(list(
+        vt1_vo2 = vt1$vo2, vt2_vo2 = vt2$vo2,
+        vt1_source = vt1$source, vt2_source = vt2$source,
+        source = if ("manual" %in% sources) "manual" else setdiff(sources, "auto")[[1L]]
+      ))
+    }
+
+    # A slider that still shows the value in force keeps its origin; one that
+    # was moved is a manual correction.
+    from_slider <- function(id, value) {
+      same <- function(x) has_value(x) && abs(x - value) < 1
+      current_point <- in_force(id)
+      untouched <- !has_value(current_point$vo2) && same(placeholder[[id]])
+      if (untouched || same(current_point$vo2)) return(current_point)
+      th <- auto_thresholds()
+      detected <- if (!is.null(th)) S7::prop(th, paste0(id, "_vo2"))
+      if (same(detected)) return(list(vo2 = detected, source = "auto"))
+      list(vo2 = value, source = "manual")
+    }
+
+    # Nothing is overridden until the operator leaves automatic mode.
+    shiny::observeEvent(list(input$mode, input$vt1_vo2, input$vt2_vo2), {
+      mode <- input$mode %||% "auto"
+      if (identical(mode, "auto")) {
+        override(NULL)
+        th <- auto_thresholds()
+        if (!is.null(th) && !is.null(vo2_range())) {
+          for (id in c("vt1", "vt2")) {
+            detected <- S7::prop(th, paste0(id, "_vo2"))
+            if (has_value(detected)) {
+              set_slider(paste0(id, "_vo2"), detected)
+            }
+          }
+        }
+        return()
+      }
+      if (identical(mode, "adjust")) {
+        shiny::req(input$vt1_vo2, input$vt2_vo2)
+        store(from_slider("vt1", input$vt1_vo2), from_slider("vt2", input$vt2_vo2))
+      }
+    })
+
+    # "Use" on a method card adopts what that method detected. Most methods
+    # find only one threshold; the other one then stays as it was.
     shiny::observeEvent(input$keep_method, {
       chosen <- input$keep_method
       th <- method_thresholds()[[chosen]]
       if (is.null(th)) return()
-      override(list(
-        vt1_vo2 = th@vt1_vo2,
-        vt2_vo2 = th@vt2_vo2,
-        source = chosen
-      ))
-      shiny::updateRadioButtons(session, "mode", selected = "adjust")
-    })
-
-    shiny::observeEvent(input$go_adjust, {
-      shiny::updateRadioButtons(session, "mode", selected = "adjust")
+      points <- lapply(c(vt1 = "vt1", vt2 = "vt2"), function(id) {
+        value <- S7::prop(th, paste0(id, "_vo2"))
+        if (!has_value(value)) return(in_force(id))
+        set_slider(paste0(id, "_vo2"), value)
+        list(vo2 = value, source = chosen)
+      })
+      store(points$vt1, points$vt2)
     })
 
     # The thresholds currently in force: the override when there is one,
@@ -218,78 +261,77 @@ mod_thresholds_server <- function(id, language, averaged_data, settings,
 
     output$mode_banner <- shiny::renderUI({
       lang <- language()
-      if (!identical(input$mode %||% "auto", "auto")) return(NULL)
-
+      mode <- input$mode %||% "auto"
       th <- auto_thresholds()
       if (is.null(th)) {
-        return(shiny::div(class = "alert alert-warning py-2 mb-2",
-                          tr("message_no_thresholds", lang)))
+        return(notice("caution", tr("message_no_thresholds", lang)))
+      }
+      if (!identical(mode, "auto")) {
+        return(shiny::p(tr(paste0("threshold_blurb_", mode), lang)))
       }
 
-      confidence <- switch(th@confidence %||% "low",
-        high = tr("confidence_high", lang),
-        moderate = tr("confidence_moderate", lang),
-        tr("confidence_low", lang)
-      )
-
-      shiny::div(
-        class = "threshold-banner",
-        shiny::span(class = "fw-semibold", tr("threshold_auto_detected", lang)),
-        shiny::span(sprintf("%s : %s", tr("threshold_confidence", lang), confidence)),
-        shiny::span(class = "flex-grow-1"),
-        shiny::actionButton(
-          ns("go_adjust"),
-          label = tr("threshold_correct_manually", lang),
-          class = "btn-sm btn-outline-success"
-        )
+      confidence <- th@confidence %||% "low"
+      notice(
+        switch(confidence, high = "ok", moderate = "neutral", "caution"),
+        paste(with_colon(tr("threshold_confidence", lang), lang),
+              tolower(tr(paste0("confidence_", confidence), lang))),
+        shiny::p(tr("threshold_blurb_auto", lang))
       )
     })
 
     output$method_cards <- shiny::renderUI({
       lang <- language()
       ths <- method_thresholds()
-      if (length(ths) == 0) {
-        return(shiny::div(class = "text-muted small", tr("message_no_thresholds", lang)))
+      if (length(ths) == 0) return(NULL)
+      ov <- override()
+
+      row <- function(m) {
+        th <- ths[[m]]
+        found <- fmt_vo2(th, "vt1") != "\u2013" || fmt_vo2(th, "vt2") != "\u2013"
+        kept <- m %in% c(ov$vt1_source, ov$vt2_source)
+        shiny::tags$tr(
+          shiny::tags$th(scope = "row", threshold_method_label(m, lang)),
+          shiny::tags$td(fmt_vo2(th, "vt1")),
+          shiny::tags$td(fmt_vo2(th, "vt2")),
+          shiny::tags$td(
+            if (kept) {
+              status_text("ok", tr("threshold_kept", lang))
+            } else if (found) {
+              shiny::tags$button(
+                type = "button",
+                class = "btn btn-outline-secondary btn-sm method-keep",
+                `aria-label` = paste(tr("threshold_keep", lang),
+                                     threshold_method_label(m, lang)),
+                onclick = sprintf(
+                  "Shiny.setInputValue('%s', '%s', {priority: 'event'})",
+                  ns("keep_method"), m
+                ),
+                tr("threshold_keep", lang)
+              )
+            }
+          )
+        )
       }
 
       shiny::div(
-        class = "method-card-row",
-        lapply(names(ths), function(m) {
-          th <- ths[[m]]
-          shiny::div(
-            class = "method-card",
-            shiny::div(
-              class = "method-card-head",
-              shiny::span(class = "fw-semibold", threshold_method_label(m, lang)),
-              shiny::span(
-                class = "method-card-tag",
-                if (identical(override()$source, m)) tr("threshold_kept", lang) else ""
-              )
-            ),
-            shiny::div(
-              class = "method-card-values",
-              shiny::div(
-                shiny::div(class = "method-card-label", tr("vt1_short", lang)),
-                shiny::div(class = "method-card-value", fmt_vo2(th, "vt1"))
-              ),
-              shiny::div(
-                shiny::div(class = "method-card-label", tr("vt2_short", lang)),
-                shiny::div(class = "method-card-value", fmt_vo2(th, "vt2"))
-              )
-            ),
-            shiny::actionLink(
-              ns("keep_method"),
-              label = tr("threshold_keep", lang),
-              class = "method-card-keep",
-              onclick = sprintf(
-                "Shiny.setInputValue('%s', '%s', {priority: 'event'})",
-                ns("keep_method"), m
-              )
-            )
-          )
-        })
+        class = "table-responsive",
+        shiny::tags$table(
+          class = "table table-clean",
+          shiny::tags$thead(shiny::tags$tr(
+            shiny::tags$th(scope = "col", tr("method_label", lang)),
+            shiny::tags$th(scope = "col", tr("vt1_short", lang)),
+            shiny::tags$th(scope = "col", tr("vt2_short", lang)),
+            shiny::tags$th("")
+          )),
+          shiny::tags$tbody(lapply(names(ths), row))
+        )
       )
     })
+
+    plot_width <- function() {
+      cw <- session$clientData[[paste0("output_", ns("vslope_plot"), "_width")]] %||% 520
+      max(260, min(cw, 520))
+    }
 
     output$vslope_plot <- shiny::renderPlot({
       data <- averaged_data()
@@ -308,87 +350,10 @@ mod_thresholds_server <- function(id, language, averaged_data, settings,
         plot_v_slope(data, thresholds = th, language = language(), dark = isTRUE(dark_mode()))
       }
     }, res = 96, bg = "transparent",
-    width = function() {
-      cw <- session$clientData[[paste0("output_", ns("vslope_plot"), "_width")]] %||% 440
-      max(260, min(cw, 440))
-    },
+    width = function() plot_width(),
     height = function() {
-      if (identical(input$plot_view %||% "vslope", "panel")) 660 else 420
-    })
-
-    output$readout <- shiny::renderUI({
-      lang <- language()
-      cur <- current()
-      data <- averaged_data()
-      if (is.null(cur) || is.null(data)) return(NULL)
-
-      vt1 <- if (inherits(cur, "cardiometR::Thresholds")) cur@vt1_vo2 else cur$vt1_vo2
-      vt2 <- if (inherits(cur, "cardiometR::Thresholds")) cur@vt2_vo2 else cur$vt2_vo2
-      peak <- max(data@breaths$vo2_ml, na.rm = TRUE)
-
-      cell <- function(label, value, unit) {
-        shiny::div(
-          class = "readout-cell",
-          shiny::div(class = "readout-label", label),
-          shiny::div(class = "readout-value", value),
-          shiny::div(class = "readout-unit", unit)
-        )
-      }
-      pct <- function(v) {
-        if (is.null(v) || !is.finite(v) || !is.finite(peak) || peak <= 0) return("--")
-        paste0(round(v / peak * 100), " %")
-      }
-      lmin <- function(v) {
-        if (is.null(v) || !is.finite(v)) return("--")
-        format(round(v / 1000, 2), nsmall = 2)
-      }
-
-      shiny::div(
-        class = "readout-row",
-        cell(paste(tr("vt1_short", lang), "VO2"), lmin(vt1), tr("unit_l_min", lang)),
-        cell(paste(tr("vt1_short", lang), tr("pct_of_peak", lang)), pct(vt1), tr("peak_values", lang)),
-        cell(paste(tr("vt2_short", lang), "VO2"), lmin(vt2), tr("unit_l_min", lang)),
-        cell(paste(tr("vt2_short", lang), tr("pct_of_peak", lang)), pct(vt2), tr("peak_values", lang))
-      )
-    })
-
-    output$mode_blurb <- shiny::renderText({
-      lang <- language()
-      switch(input$mode %||% "auto",
-        compare = tr("threshold_blurb_compare", lang),
-        adjust = tr("threshold_blurb_adjust", lang),
-        tr("threshold_blurb_auto", lang)
-      )
-    })
-
-    shiny::observeEvent(language(), {
-      lang <- language()
-      session$sendCustomMessage("update_text", as.list(stats::setNames(
-        c(tr("threshold_review", lang), tr("threshold_audit_note", lang)),
-        c(ns("review_header"), ns("audit_note"))
-      )))
-      shiny::updateRadioButtons(
-        session, "mode",
-        choices = stats::setNames(
-          c("auto", "adjust", "compare"),
-          c(tr("threshold_mode_auto", lang),
-            tr("threshold_mode_adjust", lang),
-            tr("threshold_mode_compare", lang))
-        ),
-        selected = input$mode %||% "auto",
-        inline = TRUE
-      )
-      shiny::updateRadioButtons(
-        session, "plot_view",
-        choices = stats::setNames(
-          c("vslope", "panel"),
-          c("V-slope", tr("threshold_panel_view", lang))
-        ),
-        selected = input$plot_view %||% "vslope",
-        inline = TRUE
-      )
-      shiny::updateSliderInput(session, "vt1_vo2", label = tr("vt1_short", lang))
-      shiny::updateSliderInput(session, "vt2_vo2", label = tr("vt2_short", lang))
+      # The V-slope axes share one scale, so the plot is about square.
+      if (identical(input$plot_view %||% "vslope", "panel")) 720 else plot_width() - 20
     })
 
     list(override = override)
@@ -406,11 +371,11 @@ mod_thresholds_server <- function(id, language, averaged_data, settings,
 threshold_method_label <- function(method, language = "en") {
   switch(method,
     v_slope = "V-slope",
-    ve_vo2 = "VE/VO2",
-    ve_vco2 = "VE/VCO2",
-    end_tidal = "PetO2 / PetCO2",
-    peto2 = "PetO2",
-    petco2 = "PetCO2",
+    ve_vo2 = "VE/VO\u2082",
+    ve_vco2 = "VE/VCO\u2082",
+    end_tidal = "PetO\u2082 / PetCO\u2082",
+    peto2 = "PetO\u2082",
+    petco2 = "PetCO\u2082",
     method
   )
 }
@@ -419,9 +384,9 @@ threshold_method_label <- function(method, language = "en") {
 # VO2 at one threshold, formatted for a comparison card.
 fmt_vo2 <- function(thresholds, which = c("vt1", "vt2")) {
   which <- match.arg(which)
-  if (is.null(thresholds)) return("--")
+  if (is.null(thresholds)) return("\u2013")
   value <- if (identical(which, "vt1")) thresholds@vt1_vo2 else thresholds@vt2_vo2
-  if (is.null(value) || !is.finite(value)) return("--")
+  if (!has_value(value)) return("\u2013")
   paste(round(value), "mL/min")
 }
 
@@ -434,7 +399,9 @@ fmt_vo2 <- function(thresholds, which = c("vt1", "vt2")) {
 #' breath data so every derived number stays consistent.
 #'
 #' @param thresholds The detected [Thresholds], or `NULL`.
-#' @param override A list with `vt1_vo2`, `vt2_vo2` and `source`.
+#' @param override A list with `vt1_vo2`, `vt2_vo2` and `source`. When
+#'   `vt1_source` or `vt2_source` is given it takes precedence for that
+#'   threshold; `"auto"` keeps the detected one, with its method.
 #' @param data The averaged [CpetData] the correction was made on.
 #'
 #' @return A [Thresholds] object.
@@ -455,15 +422,33 @@ apply_threshold_override <- function(thresholds, override, data) {
 
   method <- override$source %||% "manual"
 
+  # One threshold: the detected one when it was left alone, the operator's
+  # value otherwise.
+  point <- function(id) {
+    field <- function(name) paste0(id, "_", name)
+    source <- override[[field("source")]] %||% method
+    if (identical(source, "auto") && !is.null(thresholds)) {
+      names <- c("vo2", "hr", "power", "method")
+      return(stats::setNames(
+        lapply(names, function(n) S7::prop(thresholds, field(n))), names
+      ))
+    }
+    vo2 <- override[[field("vo2")]]
+    list(vo2 = vo2, hr = at_vo2(vo2, "hr_bpm"), power = at_vo2(vo2, "power_w"),
+         method = source)
+  }
+  vt1 <- point("vt1")
+  vt2 <- point("vt2")
+
   Thresholds(
-    vt1_vo2 = override$vt1_vo2,
-    vt1_hr = at_vo2(override$vt1_vo2, "hr_bpm"),
-    vt1_power = at_vo2(override$vt1_vo2, "power_w"),
-    vt1_method = method,
-    vt2_vo2 = override$vt2_vo2,
-    vt2_hr = at_vo2(override$vt2_vo2, "hr_bpm"),
-    vt2_power = at_vo2(override$vt2_vo2, "power_w"),
-    vt2_method = method,
+    vt1_vo2 = vt1$vo2,
+    vt1_hr = vt1$hr,
+    vt1_power = vt1$power,
+    vt1_method = vt1$method,
+    vt2_vo2 = vt2$vo2,
+    vt2_hr = vt2$hr,
+    vt2_power = vt2$power,
+    vt2_method = vt2$method,
     confidence = if (identical(method, "manual")) {
       "high"
     } else if (!is.null(thresholds)) {
