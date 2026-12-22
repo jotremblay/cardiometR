@@ -227,3 +227,74 @@ test_that("status icons are left to the text beside them", {
   row <- as.character(metric_row("R\u00b2", "0.86", "caution", "fr"))
   expect_match(row, tr("status_outside_limits", "fr"), fixed = TRUE)
 })
+
+test_that("a report accepts thresholds without a stated confidence", {
+  analysis <- analyze_cpet(read_cpet(
+    system.file("extdata", "example_cosmed.xlsx", package = "cardiometR"),
+    quiet = TRUE
+  ))
+  analysis@thresholds <- Thresholds(vt1_vo2 = 1500, vt2_vo2 = 2400)
+  data <- build_template_data(analysis, ReportConfig(language = "en"),
+                              get_report_labels("en"), NULL, NULL,
+                              report_sections = "thresholds")
+  expect_identical(data$threshold_confidence, tolower(tr("confidence_moderate", "en")))
+})
+
+test_that("the report gives the verdict of the app on a likely maximal effort", {
+  analysis <- analyze_cpet(read_cpet(
+    system.file("extdata", "example_cosmed.xlsx", package = "cardiometR"),
+    quiet = TRUE
+  ))
+  # A higher RER adds one criterion without any optional measure.
+  analysis@data@breaths$rer <- analysis@data@breaths$rer * 1.2
+  for (lang in c("en", "fr")) {
+    seen <- character()
+    for (rpe in list(NULL, 18)) {
+      for (lactate in list(NULL, 9)) {
+        verdict <- assess_maximal_criteria(analysis@data, rpe = rpe,
+                                           lactate = lactate)@determination
+        block <- build_validity_block(analysis, get_report_labels(lang), lang,
+                                      rpe = rpe, lactate = lactate)
+        expect_identical(
+          startsWith(block$validity_title, tr("validity_likely", lang)),
+          identical(verdict, "likely_maximal")
+        )
+        seen <- c(seen, verdict)
+      }
+    }
+    expect_true("likely_maximal" %in% seen)
+  }
+})
+
+test_that("an impossible effort rating or lactate is an error", {
+  expect_null(check_optional_criterion(NA, "rpe", 6, 20))
+  expect_null(check_optional_criterion(NULL, "rpe", 6, 20))
+  expect_identical(check_optional_criterion(18, "rpe", 6, 20), 18)
+  expect_error(check_optional_criterion(25, "rpe", 6, 20), "between 6 and 20")
+  expect_error(check_optional_criterion("18", "rpe", 6, 20), "between 6 and 20")
+})
+
+test_that("the plain report names a corrected VT2 when VT1 is absent", {
+  analysis <- analyze_cpet(read_cpet(
+    system.file("extdata", "example_cosmed.xlsx", package = "cardiometR"),
+    quiet = TRUE
+  ))
+  analysis@thresholds <- Thresholds(vt2_vo2 = 4600, vt2_method = "manual")
+  text <- paste(readLines(build_udem_plain_template(analysis), encoding = "UTF-8"),
+                collapse = "\n")
+  expect_match(text, "SV2 : correction manuelle", fixed = TRUE)
+  analysis@thresholds <- NULL
+  text <- paste(readLines(build_udem_plain_template(analysis), encoding = "UTF-8"),
+                collapse = "\n")
+  expect_no_match(text, "de d\u00e9tection du SV2", fixed = TRUE)
+})
+
+test_that("a plot that holds only a message is marked", {
+  analysis <- analyze_cpet(read_cpet(
+    system.file("extdata", "example_cosmed.xlsx", package = "cardiometR"),
+    quiet = TRUE
+  ))
+  analysis@z_scores <- NULL
+  expect_true(is_placeholder(plot_zscore_strip(analysis)))
+  expect_false(is_placeholder(plot_v_slope(analysis)))
+})

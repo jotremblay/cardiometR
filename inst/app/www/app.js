@@ -139,6 +139,8 @@
   }, true);
 
   document.addEventListener('keydown', function (event) {
+    // Shortcuts of the browser and of the system use these keys too.
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if (!event.target.matches || !event.target.matches('.irs-line')) return;
     var parts = sliderParts(event.target);
     if (!parts) return;

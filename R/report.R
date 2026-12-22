@@ -65,6 +65,8 @@ generate_report <- function(analysis,
   if (!inherits(analysis, "CpetAnalysis") && !grepl("CpetAnalysis$", class(analysis)[1])) {
     cli::cli_abort("analysis must be a CpetAnalysis object")
   }
+  rpe <- check_optional_criterion(rpe, "rpe", 6, 20)
+  lactate <- check_optional_criterion(lactate, "lactate", 0, 30)
 
   # Set default output file
   if (is.null(output_file)) {
@@ -422,3 +424,15 @@ get_report_labels <- function(language = "en") {
 }
 
 
+
+
+# One optional effort criterion. NULL and NA mean "not measured". Any other
+# value outside the range is an error, because the report would otherwise lose
+# the whole validity statement without a message.
+check_optional_criterion <- function(x, name, min, max) {
+  if (is.null(x) || (length(x) == 1L && is.na(x))) return(NULL)
+  if (!is.numeric(x) || length(x) != 1L || x < min || x > max) {
+    cli::cli_abort("{.arg {name}} must be one number between {min} and {max}.")
+  }
+  x
+}

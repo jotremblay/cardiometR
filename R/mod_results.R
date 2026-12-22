@@ -521,7 +521,7 @@ mod_results_server <- function(id, language, cpet_data, participant, settings,
                error = function(e) FALSE)
     })
 
-    output$zscore_strip_plot <- shiny::renderPlot({
+    zscore_plot <- shiny::reactive({
       a <- analysis()
       shiny::req(a)
       tryCatch(
@@ -537,11 +537,16 @@ mod_results_server <- function(id, language, cpet_data, participant, settings,
             theme_cardiometr(dark = isTRUE(dark_mode()))
         }
       )
-    }, res = 100, bg = "transparent",
+    })
+
+    output$zscore_strip_plot <- shiny::renderPlot(zscore_plot(),
+    res = 100, bg = "transparent",
     # The values are printed at the right of the plot. Below this width they
     # would be cut, so the container scrolls instead.
     width = function() {
-      max(480, session$clientData[[paste0("output_", ns("zscore_strip_plot"), "_width")]] %||% 480)
+      available <- session$clientData[[paste0("output_", ns("zscore_strip_plot"), "_width")]] %||% 480
+      p <- tryCatch(zscore_plot(), error = function(e) NULL)
+      if (is_placeholder(p)) available else max(480, available)
     },
     alt = shiny::reactive(tr("alt_zscore", language())))
 

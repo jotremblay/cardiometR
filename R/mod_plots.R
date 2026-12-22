@@ -230,7 +230,10 @@ mod_plots_server <- function(id, language, analysis, settings = NULL,
           panel = 700,
           vent_indices = 640,
           outliers = 520,
-          percentile = 480,
+          percentile = {
+            p <- tryCatch(current_plot(), error = function(e) NULL)
+            if (is_placeholder(p)) 260 else 480
+          },
           260
         )
         max(floor, min(cw, cap))

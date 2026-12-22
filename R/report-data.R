@@ -220,7 +220,9 @@ build_template_data <- function(analysis, config, labels, clinical_notes, interp
       if (!has_value(vo2) || is.null(peaks) || !has_value(peaks@vo2_peak)) return("\u2014")
       round(100 * vo2 / peaks@vo2_peak)
     }
-    confidence <- thresholds@confidence %||% "moderate"
+    # Unset, this property is an empty character vector and not NULL.
+    confidence <- thresholds@confidence
+    if (length(confidence) != 1L || is.na(confidence)) confidence <- "moderate"
     template_data <- c(template_data, list(
       vt1_vo2 = whole(thresholds@vt1_vo2),
       vt1_percent = percent(thresholds@vt1_vo2),

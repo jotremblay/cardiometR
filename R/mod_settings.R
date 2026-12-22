@@ -278,7 +278,11 @@ mod_settings_server <- function(id, language, cpet_data = shiny::reactive(NULL),
       starting_intensity = NA, increment_size = NA,
       stage_duration = default_stage_duration_s
     ))
+    # The numbers are in the unit of the detected modality, so both are
+    # restored together.
+    detected_modality <- shiny::reactiveVal("cycling")
     fill_protocol <- function() {
+      shiny::updateSelectInput(session, "modality", selected = detected_modality())
       start <- protocol_start()
       for (field in names(start)) {
         shiny::updateNumericInput(session, field, value = start[[field]])
@@ -296,9 +300,7 @@ mod_settings_server <- function(id, language, cpet_data = shiny::reactive(NULL),
       )
       if (is.null(config)) return()
 
-      shiny::updateSelectInput(session, "modality",
-        selected = config@modality
-      )
+      detected_modality(config@modality)
 
       # A field that was not detected returns to its default, so nothing
       # stays from the previous test.

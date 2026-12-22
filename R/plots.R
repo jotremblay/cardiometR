@@ -1793,7 +1793,7 @@ plot_zscore_strip <- function(analysis,
   }, logical(1)))
   if (!has_any_z) {
     return(
-      ggplot2::ggplot() +
+      mark_placeholder(ggplot2::ggplot() +
         ggplot2::annotate("text", x = 0.5, y = 0.5,
                           label = tr("insufficient_stratum_data", language),
                           color = col$muted, size = 3.8) +
@@ -1802,7 +1802,7 @@ plot_zscore_strip <- function(analysis,
         ggplot2::labs(x = NULL, y = NULL) +
         theme_cardiometr(base_size = 11, dark = dark, style = "publication") +
         ggplot2::theme(axis.line = ggplot2::element_blank(),
-                       axis.ticks = ggplot2::element_blank())
+                       axis.ticks = ggplot2::element_blank()))
     )
   }
 
@@ -2657,7 +2657,7 @@ plot_percentile_gauge <- function(x,
 
   if (is.null(stratum) || is.null(z_res) || !is.finite(z_res$mean) || !is.finite(z_res$sd)) {
     return(
-      ggplot2::ggplot() +
+      mark_placeholder(ggplot2::ggplot() +
         ggplot2::annotate("text", x = 0.5, y = 0.5,
                           label = tr("insufficient_stratum_data", language),
                           color = "gray50") +
@@ -2665,7 +2665,7 @@ plot_percentile_gauge <- function(x,
         ggplot2::scale_y_continuous(breaks = NULL) +
         ggplot2::labs(x = NULL, y = NULL) +
         theme_cardiometr(dark = dark, style = "publication") +
-        ggplot2::theme(axis.line = ggplot2::element_blank(), axis.ticks = ggplot2::element_blank())
+        ggplot2::theme(axis.line = ggplot2::element_blank(), axis.ticks = ggplot2::element_blank()))
     )
   }
 
@@ -2731,3 +2731,12 @@ plot_percentile_gauge <- function(x,
       axis.ticks.y = ggplot2::element_blank()
     )
 }
+
+
+# A plot that holds only a message needs no minimum width.
+mark_placeholder <- function(plot) {
+  attr(plot, "cardiometr_placeholder") <- TRUE
+  plot
+}
+
+is_placeholder <- function(plot) isTRUE(attr(plot, "cardiometr_placeholder"))

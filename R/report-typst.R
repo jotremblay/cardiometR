@@ -619,6 +619,7 @@ build_validity_block <- function(analysis, labels, language = "en",
   }
 
   confirmed <- identical(criteria@determination, "maximal")
+  likely <- identical(criteria@determination, "likely_maximal")
   peaks <- analysis@peaks
 
   detail_parts <- character()
@@ -636,10 +637,16 @@ build_validity_block <- function(analysis, labels, language = "en",
 
   list(
     has_validity = TRUE,
-    validity_color = if (confirmed) "ok" else "vt1_col",
+    validity_color = if (confirmed || likely) "ok" else "vt1_col",
     validity_title = sprintf(
       "%s \u2014 %d/%d %s",
-      if (confirmed) labels$validity_confirmed else labels$validity_not_confirmed,
+      if (confirmed) {
+        labels$validity_confirmed
+      } else if (likely) {
+        tr("validity_likely", language)
+      } else {
+        labels$validity_not_confirmed
+      },
       criteria@criteria_met,
       criteria@criteria_available,
       labels$label_criteria_of
@@ -853,10 +860,10 @@ build_udem_plain_template <- function(analysis,
   th <- analysis@thresholds
   vo2_pk <- tryCatch(analysis@peaks@vo2_peak, error = function(e) NA_real_)
   fmt_cell <- function(val) {
-    if (is.null(val) || !is.finite(val)) "\u2014" else as.character(round(val))
+    if (!has_value(val)) "\u2014" else as.character(round(val))
   }
   fmt_pct <- function(val) {
-    if (is.null(val) || !is.finite(val) || !is.finite(vo2_pk) || vo2_pk <= 0) "\u2014"
+    if (!has_value(val) || !has_value(vo2_pk) || vo2_pk <= 0) "\u2014"
     else paste0(round(100 * val / vo2_pk), " %")
   }
 
@@ -885,14 +892,16 @@ build_udem_plain_template <- function(analysis,
   txt <- sub("%%VT1ROW%%", vt1_row, txt, fixed = TRUE)
   txt <- sub("%%VT2ROW%%", vt2_row, txt, fixed = TRUE)
 
-  if (has_sv1) {
-    txt <- sub(
-      "#caption[Le premier seuil ventilatoire (SV1) ne peut pas \u00eatre d\u00e9tect\u00e9 : le test d\u00e9bute \u00e0 une intensit\u00e9 d\u00e9j\u00e0 sup\u00e9rieure \u00e0 ce seuil.]",
-      sprintf("#caption[M\u00e9thode de d\u00e9tection : %s.]",
-              escape_typst(describe_threshold_methods(th, "fr"))),
-      txt,
-      fixed = TRUE
-    )
+  no_sv1 <- "Le premier seuil ventilatoire (SV1) ne peut pas \u00eatre d\u00e9tect\u00e9 : le test d\u00e9bute \u00e0 une intensit\u00e9 d\u00e9j\u00e0 sup\u00e9rieure \u00e0 ce seuil."
+  if (has_sv1 || has_sv2) {
+    methods <- escape_typst(describe_threshold_methods(th, "fr"))
+    caption <- if (has_sv1) {
+      sprintf("M\u00e9thode de d\u00e9tection : %s.", methods)
+    } else {
+      sprintf("%s M\u00e9thode de d\u00e9tection du SV2 : %s.", no_sv1, methods)
+    }
+    txt <- sub(sprintf("#caption[%s]", no_sv1), sprintf("#caption[%s]", caption),
+               txt, fixed = TRUE)
   }
 
   tmp <- tempfile("udem_plain_", fileext = ".typ")

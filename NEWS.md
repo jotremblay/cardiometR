@@ -26,7 +26,8 @@
   detected. Before, a method that detected only one threshold had no effect.
 * The percentages of the peak VO2 at the thresholds use the same peak value
   everywhere. Two tables could differ by one point.
-* A changed setting is marked, and "Reset" restores the initial values.
+* A changed setting is marked, and "Reset" restores the initial values,
+  including the modality and the protocol read from the file.
 * The stage tables list every stage. They stopped at ten.
 * A file dropped anywhere on the outlined area is read.
 * The logo choices "Centre ÉPIC" and "None" are removed: the PDF ignored them.
@@ -59,6 +60,8 @@
 * `generate_report()` gains `rpe` and `lactate`. The app passes the values
   entered on the Quality tab, so the PDF and the app give the same verdict on
   the effort.
+* The PDF states a likely maximal effort. It printed "not confirmed" when the
+  Quality tab showed "Likely Maximal".
 * `assess_quality()` gains `criteria_data`, the data used for the effort
   criteria. The app passes the averaged data, as in the report.
 
