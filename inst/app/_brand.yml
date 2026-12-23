@@ -1,26 +1,28 @@
 meta:
   name: cardiometR
-  link: https://github.com/jtremblay/cardiometR
+  link: https://github.com/jotremblay/cardiometR
 
 logo:
   small: cardiometR/lpeba_logo.svg
   medium: cardiometR/lpeba_logo.svg
   large: cardiometR/Ec-_kinesiologie_-act_-phy_officiel-RVB.png
 
+# The blue is the laboratory blue (#2E86AB) darkened until white text on it,
+# and blue text on white, both reach a contrast ratio of 4.5:1 (WCAG 2.1 AA).
 color:
   palette:
-    udem-blue: "#2E86AB"
+    udem-blue: "#1F6F92"
     lpeba-slate: "#1f2d3d"
-    soft-border: "#e6edf5"
-    soft-bg: "#fafbfd"
-    muted: "#6c757d"
-  primary: "#2E86AB"
-  secondary: "#6c757d"
-  success: "#198754"
-  info: "#0dcaf0"
-  warning: "#ffc107"
-  danger: "#dc3545"
-  light: "#f8f9fa"
+    muted: "#566573"
+  foreground: "#1f2d3d"
+  background: "#ffffff"
+  primary: "#1F6F92"
+  secondary: "#566573"
+  success: "#1A7048"
+  info: "#1F6F92"
+  warning: "#8A5A00"
+  danger: "#B3261E"
+  light: "#f4f6f8"
   dark: "#1f2d3d"
 
 typography:
@@ -32,4 +34,4 @@ typography:
     size: 1rem
   headings:
     family: Inter, -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif
-    weight: 700
+    weight: 600

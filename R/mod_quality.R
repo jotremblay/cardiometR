@@ -12,143 +12,86 @@
 #' @keywords internal
 mod_quality_ui <- function(id, language = "en") {
   ns <- shiny::NS(id)
+  title <- function(key) i18n_text(key, language, shiny::h2, class = "panel-title")
 
-  bslib::card(
-    fill = TRUE,
-    bslib::card_header(
-      class = "d-flex justify-content-between align-items-center",
+  shiny::div(
+    class = "stack",
+
+    shiny::uiOutput(ns("overall_summary"), class = "panel headline"),
+    shiny::uiOutput(ns("recommendations")),
+
+    bslib::layout_columns(
+      col_widths = bslib::breakpoints(sm = 12, lg = c(6, 6)),
+      fill = FALSE,
+      class = "align-items-start",
+
+      # Effort: the criteria, and the two that only the operator can supply.
       shiny::div(
-        shiny::icon("clipboard-check"),
-        shiny::span(id = ns("quality_header"), tr("quality_dashboard", language))
-      )
-    ),
-    bslib::card_body(
-      fillable = TRUE,
-      class = "p-3",
-
-      # Overall summary row
-      shiny::uiOutput(ns("overall_summary")),
-
-      shiny::tags$hr(class = "section-divider"),
-
-      # Maximal criteria section
-      shiny::h5(
-        shiny::icon("heart-pulse"),
-        shiny::span(id = ns("maximal_criteria_title"), tr("maximal_criteria", language)),
-        class = "mt-3"
-      ),
-      shiny::uiOutput(ns("criteria_checklist")),
-
-      shiny::tags$hr(class = "section-divider"),
-
-      # Protocol and Data quality side by side
-      bslib::layout_columns(
-        col_widths = c(6, 6),
-        fill = FALSE,
-
-        # Protocol quality
+        class = "panel",
+        title("maximal_criteria"),
+        shiny::uiOutput(ns("criteria_checklist")),
         shiny::div(
-          class = "quality-metrics-section",
-          shiny::h5(
-            shiny::icon("route"),
-            shiny::span(id = ns("protocol_quality_title"), tr("protocol_quality", language))
-          ),
-          shiny::uiOutput(ns("protocol_metrics"))
-        ),
-
-        # Data quality
-        shiny::div(
-          class = "quality-metrics-section",
-          shiny::h5(
-            shiny::icon("wave-square"),
-            shiny::span(id = ns("data_quality_title"), tr("data_quality", language))
-          ),
-          shiny::uiOutput(ns("data_metrics"))
-        )
-      ),
-
-      shiny::tags$hr(class = "section-divider"),
-
-      # Stage details (collapsible)
-      bslib::accordion(
-        id = ns("stage_accordion"),
-        open = "stage_details",
-        bslib::accordion_panel(
-          title = shiny::tagList(
-            shiny::span(id = ns("stage_details_title"), tr("stage_details", language)),
-            shiny::span(class = "accordion-hint", shiny::textOutput(ns("stage_count"), inline = TRUE))
-          ),
-          value = "stage_details",
-          icon = shiny::icon("table"),
-          DT::dataTableOutput(ns("stage_table"))
-        ),
-        bslib::accordion_panel(
-          title = shiny::tagList(
-            shiny::span(id = ns("recommendations_title"), tr("recommendations", language)),
-            shiny::span(class = "accordion-hint text-warning",
-                        shiny::textOutput(ns("recommendation_count"), inline = TRUE))
-          ),
-          value = "recommendations",
-          icon = shiny::icon("lightbulb"),
-          shiny::uiOutput(ns("recommendations"))
-        ),
-        bslib::accordion_panel(
-          title = shiny::tagList(
-            shiny::span(id = ns("outlier_cleaning_title"), tr("outlier_cleaning_title", language))
-          ),
-          value = "outlier_cleaning",
-          icon = shiny::icon("broom"),
-          shiny::plotOutput(
-            ns("outlier_plot"),
-            height = "260px",
-            brush = shiny::brushOpts(id = ns("outlier_brush"), resetOnNew = TRUE)
-          ),
+          class = "panel-section",
+          i18n_text("optional_criteria", language, shiny::p, class = "panel-intro"),
           shiny::div(
-            class = "d-flex gap-2 mt-2 align-items-center",
-            shiny::actionButton(
-              ns("exclude_brushed"),
-              tr("exclude_brushed_points", language),
-              class = "btn-outline-danger btn-sm"
+            class = "field-grid",
+            shiny::numericInput(
+              ns("rpe_input"), i18n_text("rpe_label", language),
+              value = NA, min = 6, max = 20, step = 1, width = "100%"
             ),
-            shiny::actionButton(
-              ns("reset_exclusions"),
-              tr("reset_exclusions", language),
-              class = "btn-outline-secondary btn-sm"
+            shiny::numericInput(
+              ns("lactate_input"), i18n_text("lactate_label", language),
+              value = NA, min = 0, max = 30, step = 0.1, width = "100%"
             )
-          ),
-          shiny::verbatimTextOutput(ns("cleaner_code"))
-        )
-      ),
-
-      # Optional RPE and Lactate inputs
-      shiny::tags$hr(class = "section-divider"),
-      shiny::h6(shiny::span(id = ns("optional_criteria_title"), tr("optional_criteria", language))),
-      bslib::layout_columns(
-        col_widths = c(4, 4, 4),
-        shiny::numericInput(
-          ns("rpe_input"),
-          tr("rpe_label", language),
-          value = NA,
-          min = 6,
-          max = 20,
-          step = 1
-        ),
-        shiny::numericInput(
-          ns("lactate_input"),
-          tr("lactate_label", language),
-          value = NA,
-          min = 0,
-          max = 30,
-          step = 0.1
-        ),
-        shiny::div(
-          class = "d-flex align-items-end h-100",
-          shiny::actionButton(
-            ns("update_criteria"),
-            tr("update_assessment", language),
-            class = "btn-primary btn-sm"
           )
         )
+      ),
+
+      shiny::div(
+        class = "stack",
+        shiny::div(class = "panel", title("protocol_quality"),
+                   shiny::uiOutput(ns("protocol_metrics"))),
+        shiny::div(class = "panel", title("data_quality"),
+                   shiny::uiOutput(ns("data_metrics")))
+      )
+    ),
+
+    bslib::accordion(
+      id = ns("stage_accordion"),
+      open = FALSE,
+      bslib::accordion_panel(
+        title = shiny::tagList(
+          i18n_text("stage_details", language),
+          shiny::span(class = "accordion-hint",
+                      shiny::textOutput(ns("stage_count"), inline = TRUE))
+        ),
+        value = "stage_details",
+        DT::dataTableOutput(ns("stage_table")),
+        shiny::uiOutput(ns("stage_equation"))
+      ),
+      bslib::accordion_panel(
+        title = i18n_text("outlier_cleaning_title", language),
+        value = "outlier_cleaning",
+        i18n_text("outlier_help", language, shiny::p),
+        shiny::plotOutput(
+          ns("outlier_plot"),
+          height = "260px",
+          brush = shiny::brushOpts(id = ns("outlier_brush"), resetOnNew = TRUE)
+        ),
+        shiny::div(
+          class = "panel-actions",
+          shiny::actionButton(
+            ns("exclude_brushed"),
+            i18n_text("exclude_brushed_points", language),
+            class = "btn-outline-secondary btn-sm"
+          ),
+          shiny::actionButton(
+            ns("reset_exclusions"),
+            i18n_text("reset_exclusions", language),
+            class = "btn-link btn-sm"
+          )
+        ),
+        shiny::uiOutput(ns("cleaner_code"))
       )
     )
   )
@@ -161,41 +104,21 @@ mod_quality_ui <- function(id, language = "en") {
 #' @param language Reactive language value.
 #' @param cpet_data Reactive CpetData object from upload module.
 #' @param analysis Reactive CpetAnalysis object from results module.
+#' @param dark_mode Reactive flag, `TRUE` when plots are drawn on a dark surface.
+#' @param participant Reactive participant as corrected by the operator, or `NULL`.
+#' @param settings Reactive settings list from the settings module.
 #'
 #' @return A list with reactive values:
 #'   - `quality`: Reactive QualityAssessment object.
+#'   - `rpe`, `lactate`: The two optional criteria, or `NULL`.
 #'
 #' @keywords internal
-mod_quality_server <- function(id, language, cpet_data, analysis) {
+mod_quality_server <- function(id, language, cpet_data, analysis,
+                               dark_mode = shiny::reactive(FALSE),
+                               participant = shiny::reactive(NULL),
+                               settings = shiny::reactive(list())) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
-
-    # --- Language reactivity for static UI text ---
-    shiny::observeEvent(language(), {
-      lang <- language()
-
-      # Update span-wrapped text elements
-      ids <- c(
-        ns("quality_header"), ns("maximal_criteria_title"),
-        ns("protocol_quality_title"), ns("data_quality_title"),
-        ns("stage_details_title"), ns("recommendations_title"),
-        ns("outlier_cleaning_title"), ns("optional_criteria_title")
-      )
-      texts <- c(
-        tr("quality_dashboard", lang), tr("maximal_criteria", lang),
-        tr("protocol_quality", lang), tr("data_quality", lang),
-        tr("stage_details", lang), tr("recommendations", lang),
-        tr("outlier_cleaning_title", lang), tr("optional_criteria", lang)
-      )
-      session$sendCustomMessage("update_text", as.list(stats::setNames(texts, ids)))
-
-      # Update input labels
-      shiny::updateNumericInput(session, "rpe_input", label = tr("rpe_label", lang))
-      shiny::updateNumericInput(session, "lactate_input", label = tr("lactate_label", lang))
-      shiny::updateActionButton(session, "update_criteria", label = tr("update_assessment", lang))
-      shiny::updateActionButton(session, "exclude_brushed", label = tr("exclude_brushed_points", lang))
-      shiny::updateActionButton(session, "reset_exclusions", label = tr("reset_exclusions", lang))
-    })
 
     # Manual breath outlier exclusions
     manual_excluded <- shiny::reactiveVal(integer())
@@ -233,25 +156,49 @@ mod_quality_server <- function(id, language, cpet_data, analysis) {
     output$outlier_plot <- shiny::renderPlot({
       cp <- cleaned_preview()
       shiny::req(cp)
-      plot_outliers(cp, language = language())
-    }, res = 96)
+      plot_outliers(cp, language = language(), dark = isTRUE(dark_mode()))
+    }, res = 96, bg = "transparent",
+    alt = shiny::reactive(tr("alt_outliers", language())))
 
-    output$cleaner_code <- shiny::renderText({
+    # The exclusions are not applied to the analysis in the app, so the code
+    # that applies them is given instead.
+    output$cleaner_code <- shiny::renderUI({
       rows <- manual_excluded()
-      if (length(rows) == 0L) {
-        return("")
-      }
-      sprintf("set_outliers(data, rows = c(%s))", paste(rows, collapse = ", "))
+      if (length(rows) == 0L) return(NULL)
+      shiny::div(
+        class = "mt-3",
+        shiny::p(sprintf(tr("outlier_code_intro", language()), length(rows))),
+        shiny::tags$pre(
+          sprintf("set_outliers(data, rows = c(%s))", paste(rows, collapse = ", "))
+        )
+      )
     })
 
-    # Reactive for optional criteria
-    rpe_value <- shiny::reactiveVal(NULL)
-    lactate_value <- shiny::reactiveVal(NULL)
+    # Effort rating and lactate count as soon as they are typed. The delay
+    # avoids assessing "1" on the way to "18", and a value outside the scale
+    # is ignored.
+    optional_value <- function(input_id, low, high) {
+      shiny::debounce(shiny::reactive({
+        x <- input[[input_id]]
+        if (is.null(x) || !is.finite(x) || x < low || x > high) NULL else x
+      }), 600)
+    }
+    rpe_value <- optional_value("rpe_input", 6, 20)
+    lactate_value <- optional_value("lactate_input", 0, 30)
 
-    # Update optional criteria when button clicked
-    shiny::observeEvent(input$update_criteria, {
-      rpe_value(if (is.na(input$rpe_input)) NULL else input$rpe_input)
-      lactate_value(if (is.na(input$lactate_input)) NULL else input$lactate_input)
+    # Both belong to one test.
+    shiny::observeEvent(cpet_data(), {
+      shiny::updateNumericInput(session, "rpe_input", value = NA)
+      shiny::updateNumericInput(session, "lactate_input", value = NA)
+    })
+
+    expected <- shiny::reactive({
+      s <- settings()
+      list(
+        modality = s$modality %||% "auto",
+        equation = s$expected_equation,
+        efficiency = (s$gross_efficiency %||% default_gross_efficiency_pct) / 100
+      )
     })
 
     # Compute quality assessment
@@ -259,72 +206,54 @@ mod_quality_server <- function(id, language, cpet_data, analysis) {
       data <- cpet_data()
       shiny::req(data)
 
-      assess_quality(data, rpe = rpe_value(), lactate = lactate_value())
+      # The predicted maximal heart rate depends on the age.
+      corrected <- participant()
+      if (!is.null(corrected)) data@participant <- corrected
+
+      # The effort criteria use the averaged data, as in the report, so the
+      # two always give the same verdict.
+      a <- tryCatch(analysis(), error = function(e) NULL)
+      assess_quality(data, rpe = rpe_value(), lactate = lactate_value(),
+                     language = language(),
+                     criteria_data = if (!is.null(a)) a@data,
+                     modality = expected()$modality,
+                     expected_equation = expected()$equation,
+                     expected_efficiency = expected()$efficiency)
     })
 
     # Render overall summary
     output$overall_summary <- shiny::renderUI({
       q <- quality()
       lang <- language()
+      ec <- q@exercise_criteria
 
-      if (is.null(q)) {
-        return(
-          shiny::div(
-            class = "text-muted text-center py-4",
-            tr("upload_prompt", lang)
+      shiny::div(
+        class = "headline-metrics",
+        metric_cell(
+          tr("effort_level", lang),
+          tr(paste0("determination_", ec@determination), lang),
+          class = "metric-primary metric-word",
+          note = status_text(
+            effort_status(ec@determination),
+            sprintf(tr("criteria_count_long", lang), ec@criteria_met, ec@criteria_available)
           )
-        )
-      }
-
-      # Grade color
-      grade_color <- switch(q@overall_grade,
-        "A" = "success",
-        "B" = "primary",
-        "C" = "warning",
-        "D" = "warning",
-        "F" = "danger"
-      )
-
-      # Determination color
-      det_color <- switch(q@exercise_criteria@determination,
-        "maximal" = "success",
-        "likely_maximal" = "primary",
-        "submaximal" = "warning",
-        "indeterminate" = "secondary"
-      )
-
-      bslib::layout_columns(
-        col_widths = c(4, 4, 4),
-        fill = FALSE,
-
-        # Overall grade
-        bslib::value_box(
-          title = tr("overall_grade", lang),
-          value = q@overall_grade,
-          showcase = shiny::icon("award"),
-          theme = grade_color,
-          p(sprintf("%.0f/100", q@overall_score))
         ),
-
-        # Data quality score
-        bslib::value_box(
-          title = tr("data_score", lang),
-          value = sprintf("%.0f", q@data_quality@overall_score),
-          showcase = shiny::icon("chart-simple"),
-          theme = if (q@data_quality@overall_score >= 75) "primary" else "warning",
-          p(tr(paste0("rating_", q@data_quality@overall_rating), lang))
-        ),
-
-        # Exercise determination
-        bslib::value_box(
-          title = tr("effort_level", lang),
-          value = tr(paste0("determination_", q@exercise_criteria@determination), lang),
-          showcase = shiny::icon("person-running"),
-          theme = det_color,
-          p(sprintf("%d/%d %s",
-                    q@exercise_criteria@criteria_met,
-                    q@exercise_criteria@criteria_available,
-                    tr("criteria_met_short", lang)))
+        shiny::div(
+          class = "headline-secondary",
+          metric_cell(tr("overall_grade", lang), q@overall_grade,
+                      note = sprintf("%.0f/100", q@overall_score)),
+          metric_cell(
+            tr("data_quality", lang),
+            sprintf("%.0f", q@data_quality@overall_score), "/100",
+            note = status_text(rating_status(q@data_quality@overall_rating),
+                               tr(paste0("rating_", q@data_quality@overall_rating), lang))
+          ),
+          metric_cell(
+            tr("protocol_quality", lang),
+            sprintf("%.0f", q@protocol_quality@overall_score), "/100",
+            note = status_text(rating_status(q@protocol_quality@overall_rating),
+                               tr(paste0("rating_", q@protocol_quality@overall_rating), lang))
+          )
         )
       )
     })
@@ -344,7 +273,7 @@ mod_quality_server <- function(id, language, cpet_data, analysis) {
       # RER criterion
       items[[length(items) + 1]] <- criterion_item(
         met = ec@rer_met,
-        label = sprintf("%s >= 1.10", tr("rer", lang)),
+        label = sprintf("%s \u2265 1.10", tr("rer", lang)),
         value = sprintf("%.2f", ec@peak_rer),
         lang = lang
       )
@@ -353,9 +282,10 @@ mod_quality_server <- function(id, language, cpet_data, analysis) {
       if (!is.null(ec@hr_met)) {
         items[[length(items) + 1]] <- criterion_item(
           met = ec@hr_met,
-          label = sprintf("%s >= 85%% %s", tr("hr", lang), tr("of_predicted", lang)),
-          value = sprintf("%.0f %s (%.0f%%)",
-                          ec@peak_hr, tr("unit_bpm", lang), ec@hr_pct_predicted),
+          label = paste(tr("hr", lang), "\u2265", fmt_pct(85, 0, lang), tr("of_predicted", lang)),
+          value = sprintf("%.0f %s (%s)",
+                          ec@peak_hr, tr("unit_bpm", lang),
+                          fmt_pct(ec@hr_pct_predicted, 0, lang)),
           lang = lang
         )
       }
@@ -363,9 +293,9 @@ mod_quality_server <- function(id, language, cpet_data, analysis) {
       # Plateau criterion
       items[[length(items) + 1]] <- criterion_item(
         met = ec@plateau_met,
-        label = tr("vo2_plateau", lang),
+        label = tr_ui("vo2_plateau", lang),
         value = if (ec@vo2_plateau_detected) {
-          sprintf("%s = %.0f %s", "\u0394VO2", ec@vo2_plateau_delta, tr("unit_ml_min", lang))
+          sprintf("%s = %.0f %s", "\u0394VO\u2082", ec@vo2_plateau_delta, tr("unit_ml_min", lang))
         } else {
           tr("not_detected", lang)
         },
@@ -376,14 +306,14 @@ mod_quality_server <- function(id, language, cpet_data, analysis) {
       if (!is.null(ec@rpe_met)) {
         items[[length(items) + 1]] <- criterion_item(
           met = ec@rpe_met,
-          label = sprintf("%s >= 17", tr("rpe", lang)),
+          label = sprintf("%s \u2265 17", tr("rpe", lang)),
           value = sprintf("%.0f", ec@rpe_reported),
           lang = lang
         )
       } else {
         items[[length(items) + 1]] <- criterion_item(
           met = NULL,
-          label = sprintf("%s >= 17", tr("rpe", lang)),
+          label = sprintf("%s \u2265 17", tr("rpe", lang)),
           value = tr("not_recorded", lang),
           lang = lang
         )
@@ -393,38 +323,20 @@ mod_quality_server <- function(id, language, cpet_data, analysis) {
       if (!is.null(ec@lactate_met)) {
         items[[length(items) + 1]] <- criterion_item(
           met = ec@lactate_met,
-          label = sprintf("%s >= 8.0 mmol/L", tr("lactate", lang)),
+          label = sprintf("%s \u2265 8.0 mmol/L", tr("lactate", lang)),
           value = sprintf("%.1f mmol/L", ec@lactate_mmol),
           lang = lang
         )
       } else {
         items[[length(items) + 1]] <- criterion_item(
           met = NULL,
-          label = sprintf("%s >= 8.0 mmol/L", tr("lactate", lang)),
+          label = sprintf("%s \u2265 8.0 mmol/L", tr("lactate", lang)),
           value = tr("not_recorded", lang),
           lang = lang
         )
       }
 
-      # Summary line
-      summary_class <- if (ec@is_maximal) "text-success fw-bold" else "text-warning"
-      summary_text <- if (ec@is_maximal) {
-        tr("maximal_test_confirmed", lang)
-      } else {
-        tr("maximal_test_not_confirmed", lang)
-      }
-
-      shiny::tagList(
-        shiny::div(class = "criteria-list", items),
-        shiny::tags$hr(class = "section-divider"),
-        shiny::div(
-          class = summary_class,
-          shiny::icon(if (ec@is_maximal) "check-circle" else "exclamation-triangle"),
-          sprintf("%d/%d %s - %s",
-                  ec@criteria_met, ec@criteria_available,
-                  tr("criteria_met", lang), summary_text)
-        )
-      )
+      shiny::div(class = "check-list", items)
     })
 
     # Render protocol metrics
@@ -441,24 +353,27 @@ mod_quality_server <- function(id, language, cpet_data, analysis) {
       # VO2/W slope
       if (!is.null(pq@actual_vo2_slope)) {
         items[[length(items) + 1]] <- metric_row(
-          label = tr("vo2_slope", lang),
+          label = tr_ui("vo2_slope", lang),
           value = sprintf("%.1f %s", pq@actual_vo2_slope, tr("unit_ml_min_w", lang)),
-          status = if (!is.null(pq@slope_acceptable) && pq@slope_acceptable) "success" else "warning"
+          status = if (!is.null(pq@slope_acceptable) && pq@slope_acceptable) "ok" else "caution",
+          lang = lang
         )
 
         if (!is.null(pq@expected_vo2_slope)) {
           items[[length(items) + 1]] <- metric_row(
             label = tr("expected_slope", lang),
             value = sprintf("%.1f %s", pq@expected_vo2_slope, tr("unit_ml_min_w", lang)),
-            status = "secondary"
+            status = "neutral",
+            lang = lang
           )
         }
 
         if (!is.null(pq@slope_deviation_pct)) {
           items[[length(items) + 1]] <- metric_row(
             label = tr("deviation", lang),
-            value = sprintf("%+.1f%%", pq@slope_deviation_pct),
-            status = if (abs(pq@slope_deviation_pct) <= 15) "success" else "warning"
+            value = fmt_pct(pq@slope_deviation_pct, 1, lang, signed = TRUE),
+            status = if (abs(pq@slope_deviation_pct) <= 15) "ok" else "caution",
+            lang = lang
           )
         }
       }
@@ -468,7 +383,8 @@ mod_quality_server <- function(id, language, cpet_data, analysis) {
         items[[length(items) + 1]] <- metric_row(
           label = "R\u00B2",
           value = sprintf("%.3f", pq@r_squared),
-          status = if (pq@r_squared >= 0.90) "success" else "warning"
+          status = if (pq@r_squared >= 0.90) "ok" else "caution",
+          lang = lang
         )
       }
 
@@ -478,25 +394,12 @@ mod_quality_server <- function(id, language, cpet_data, analysis) {
         items[[length(items) + 1]] <- metric_row(
           label = tr("exercise_duration", lang),
           value = sprintf("%.1f %s", duration_min, tr("unit_minutes", lang)),
-          status = if (!is.null(pq@duration_optimal) && pq@duration_optimal) "success" else "warning"
+          status = if (!is.null(pq@duration_optimal) && pq@duration_optimal) "ok" else "caution",
+          lang = lang
         )
       }
 
-      # Overall rating
-      items[[length(items) + 1]] <- shiny::tags$hr(class = "section-divider")
-      items[[length(items) + 1]] <- metric_row(
-        label = tr("rating", lang),
-        value = tr(paste0("rating_", pq@overall_rating), lang),
-        status = switch(pq@overall_rating,
-          "excellent" = "success",
-          "good" = "primary",
-          "acceptable" = "warning",
-          "danger"
-        ),
-        bold = TRUE
-      )
-
-      shiny::div(class = "metrics-list", items)
+      shiny::div(class = "check-list", items)
     })
 
     # Render data metrics
@@ -513,16 +416,18 @@ mod_quality_server <- function(id, language, cpet_data, analysis) {
       # Aberrant breaths
       items[[length(items) + 1]] <- metric_row(
         label = tr("aberrant_breaths", lang),
-        value = sprintf("%.1f%% (n=%d)", dq@pct_aberrant, dq@n_aberrant),
-        status = if (dq@aberrant_acceptable) "success" else "warning"
+        value = sprintf("%s (n = %d)", fmt_pct(dq@pct_aberrant, 1, lang), dq@n_aberrant),
+        status = if (dq@aberrant_acceptable) "ok" else "caution",
+        lang = lang
       )
 
       # Missing HR
       if (!is.null(dq@pct_missing_hr)) {
         items[[length(items) + 1]] <- metric_row(
           label = tr("missing_hr", lang),
-          value = sprintf("%.1f%%", dq@pct_missing_hr),
-          status = if (!is.null(dq@hr_acceptable) && dq@hr_acceptable) "success" else "warning"
+          value = fmt_pct(dq@pct_missing_hr, 1, lang),
+          status = if (!is.null(dq@hr_acceptable) && dq@hr_acceptable) "ok" else "caution",
+          lang = lang
         )
       }
 
@@ -530,8 +435,9 @@ mod_quality_server <- function(id, language, cpet_data, analysis) {
       if (!is.null(dq@baseline_vo2_cv)) {
         items[[length(items) + 1]] <- metric_row(
           label = tr("baseline_cv", lang),
-          value = sprintf("%.1f%%", dq@baseline_vo2_cv),
-          status = if (!is.null(dq@baseline_stable) && dq@baseline_stable) "success" else "warning"
+          value = fmt_pct(dq@baseline_vo2_cv, 1, lang),
+          status = if (!is.null(dq@baseline_stable) && dq@baseline_stable) "ok" else "caution",
+          lang = lang
         )
       }
 
@@ -539,36 +445,19 @@ mod_quality_server <- function(id, language, cpet_data, analysis) {
       items[[length(items) + 1]] <- metric_row(
         label = tr("calibration_drift", lang),
         value = if (dq@calibration_drift_detected) tr("detected", lang) else tr("not_detected", lang),
-        status = if (dq@calibration_drift_detected) "warning" else "success"
+        status = if (dq@calibration_drift_detected) "caution" else "ok",
+        lang = lang
       )
 
       # Signal quality
       items[[length(items) + 1]] <- metric_row(
         label = tr("signal_quality", lang),
         value = tr(paste0("rating_", dq@signal_quality_rating), lang),
-        status = switch(dq@signal_quality_rating,
-          "excellent" = "success",
-          "good" = "primary",
-          "acceptable" = "warning",
-          "danger"
-        )
+        status = rating_status(dq@signal_quality_rating),
+        lang = lang
       )
 
-      # Overall score
-      items[[length(items) + 1]] <- shiny::tags$hr(class = "section-divider")
-      items[[length(items) + 1]] <- metric_row(
-        label = tr("score", lang),
-        value = sprintf("%.0f/100", dq@overall_score),
-        status = switch(dq@overall_rating,
-          "excellent" = "success",
-          "good" = "primary",
-          "acceptable" = "warning",
-          "danger"
-        ),
-        bold = TRUE
-      )
-
-      shiny::div(class = "metrics-list", items)
+      shiny::div(class = "check-list", items)
     })
 
     # Counts shown on the accordion headers, so the operator sees how much
@@ -580,14 +469,6 @@ mod_quality_server <- function(id, language, cpet_data, analysis) {
       sprintf(tr("stage_count", language()), nrow(stages))
     })
 
-    output$recommendation_count <- shiny::renderText({
-      q <- quality()
-      if (is.null(q)) return("")
-      n <- length(q@data_quality@recommendations)
-      if (n == 0) return("")
-      sprintf(tr("recommendation_count", language()), n)
-    })
-
     # Render stage table
     output$stage_table <- DT::renderDataTable({
       q <- quality()
@@ -597,61 +478,74 @@ mod_quality_server <- function(id, language, cpet_data, analysis) {
         return(NULL)
       }
 
-      df <- q@protocol_quality@stage_details |>
-        dplyr::mutate(
-          dplyr::across(dplyr::where(is.numeric), ~ round(.x, 1))
-        ) |>
-        dplyr::rename(
-          !!tr("power", lang) := power_w,
-          !!tr("expected_vo2", lang) := expected_vo2,
-          !!tr("actual_vo2", lang) := actual_vo2,
-          !!paste0(tr("deviation", lang), " (%)") := deviation_pct
-        )
+      with_unit <- function(key, unit) sprintf("%s (%s)", tr_ui(key, lang), unit)
+      columns <- c(
+        power_w = with_unit("power", tr("unit_watts", lang)),
+        speed_kmh = with_unit("speed", tr("unit_kmh", lang)),
+        n_breaths = tr("breaths_label", lang),
+        actual_vo2 = with_unit("actual_vo2", tr("unit_ml_min", lang)),
+        expected_vo2 = with_unit("expected_vo2", tr("unit_ml_min", lang)),
+        deviation_pct = with_unit("deviation", "%")
+      )
+      df <- as.data.frame(q@protocol_quality@stage_details)
+      df <- df[, intersect(names(columns), names(df)), drop = FALSE]
+      digits <- ifelse(names(df) %in% c("speed_kmh", "deviation_pct"), 1, 0)
+      deviation <- match("deviation_pct", names(df))
+      names(df) <- unname(columns[names(df)])
 
-      DT::datatable(
+      dt <- DT::datatable(
         df,
-        options = list(
-          pageLength = 10,
-          scrollY = "200px",
-          dom = "t",
-          ordering = FALSE
-        ),
+        options = list(paging = FALSE, dom = "t", ordering = FALSE),
         rownames = FALSE,
-        class = "compact stripe"
-      ) |>
-        DT::formatStyle(
-          columns = ncol(df),
-          color = DT::styleInterval(c(-15, 15), c("red", "green", "red"))
+        class = "table table-clean",
+        selection = "none",
+        style = "bootstrap5"
+      )
+      for (i in seq_along(df)) dt <- DT::formatRound(dt, i, digits[[i]], mark = "")
+      if (!is.na(deviation)) {
+        # Same limit as the protocol slope: 15 % from the expected value.
+        dt <- DT::formatStyle(
+          dt, deviation,
+          backgroundColor = DT::styleInterval(
+            c(-15, 15), c("var(--caution-bg)", "transparent", "var(--caution-bg)")
+          )
         )
+      }
+      dt
     })
 
-    # Render recommendations
+    # The equation behind the expected values, and where it applies.
+    output$stage_equation <- shiny::renderUI({
+      pq <- quality()@protocol_quality
+      lang <- language()
+      if (is.null(pq@stage_details)) return(NULL)
+      shiny::p(
+        class = "field-help mt-2",
+        subscript_gases(describe_expected_vo2(
+          pq@modality, pq@expected_vo2_equation, expected()$efficiency, lang
+        )),
+        tr("expected_change_setting", lang)
+      )
+    })
+
+    # Recommendations are actions, so they are shown when there are some and
+    # take no space otherwise.
     output$recommendations <- shiny::renderUI({
       q <- quality()
       lang <- language()
-
-      if (is.null(q)) return(NULL)
-
-      recs <- q@data_quality@recommendations
-
-      if (length(recs) == 0) {
-        return(shiny::div(class = "text-muted", tr("no_recommendations", lang)))
-      }
-
-      shiny::tags$ul(
-        class = "recommendations-list",
-        lapply(recs, function(r) {
-          shiny::tags$li(
-            shiny::icon("lightbulb", class = "text-warning me-2"),
-            r
-          )
-        })
+      recs <- setdiff(unlist(q@data_quality@recommendations), tr("rec_none", lang))
+      if (length(recs) == 0) return(NULL)
+      notice(
+        "caution", tr("recommendations", lang),
+        shiny::tags$ul(lapply(subscript_gases(recs), shiny::tags$li))
       )
     })
 
     # Return quality assessment
     list(
       quality = quality,
+      rpe = rpe_value,
+      lactate = lactate_value,
       excluded_rows = manual_excluded
     )
   })
@@ -667,21 +561,18 @@ mod_quality_server <- function(id, language, cpet_data, analysis) {
 #' @return Shiny tag
 #' @keywords internal
 criterion_item <- function(met, label, value, lang) {
-  if (is.null(met)) {
-    icon_tag <- shiny::icon("circle", class = "text-secondary")
-    text_class <- "text-secondary"
-  } else if (met) {
-    icon_tag <- shiny::icon("check-circle", class = "text-success")
-    text_class <- "text-success"
-  } else {
-    icon_tag <- shiny::icon("times-circle", class = "text-danger")
-    text_class <- "text-danger"
-  }
-
+  status <- if (is.null(met)) "neutral" else if (met) "ok" else "alert"
+  spoken <- if (is.null(met)) NULL else tr(if (met) "criterion_met" else "criterion_not_met", lang)
   shiny::div(
-    class = paste("criterion-item d-flex justify-content-between py-1", text_class),
-    shiny::span(icon_tag, " ", label),
-    shiny::span(class = "fw-bold", value)
+    class = paste0("check-row check-", status),
+    if (is.null(met)) {
+      decorative_icon("circle", class = "status-icon status-neutral")
+    } else {
+      status_icon(status)
+    },
+    shiny::span(class = "check-label", label,
+                if (!is.null(spoken)) shiny::span(class = "visually-hidden", paste0(" (", spoken, ")"))),
+    shiny::span(class = "check-value", value)
   )
 }
 
@@ -690,24 +581,27 @@ criterion_item <- function(met, label, value, lang) {
 #'
 #' @param label Metric label
 #' @param value Metric value
-#' @param status Bootstrap color (success, warning, danger, etc.)
-#' @param bold Whether to bold the value
+#' @param status One of "ok", "caution", "alert" or "neutral"
+#' @param lang Language code
 #' @return Shiny tag
 #' @keywords internal
-metric_row <- function(label, value, status = "secondary", bold = FALSE) {
-  value_class <- paste0("text-", status)
-  if (bold) value_class <- paste(value_class, "fw-bold")
-
-  icon_tag <- switch(status,
-    success = shiny::icon("check-circle", class = "text-success me-1"),
-    warning = shiny::icon("exclamation-triangle", class = "text-warning me-1"),
-    danger = shiny::icon("times-circle", class = "text-danger me-1"),
-    NULL
+metric_row <- function(label, value, status = "neutral", lang = "en") {
+  spoken <- switch(status,
+    ok = tr("status_within_limits", lang),
+    caution = ,
+    alert = tr("status_outside_limits", lang)
   )
-
   shiny::div(
-    class = "d-flex justify-content-between py-1",
-    shiny::span(label),
-    shiny::span(class = value_class, icon_tag, value)
+    class = paste0("check-row check-", status),
+    if (identical(status, "neutral")) {
+      shiny::span(class = "status-icon")
+    } else {
+      status_icon(status)
+    },
+    shiny::span(
+      class = "check-label", label,
+      if (!is.null(spoken)) shiny::span(class = "visually-hidden", paste0(" (", spoken, ")"))
+    ),
+    shiny::span(class = "check-value", value)
   )
 }

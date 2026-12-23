@@ -2,125 +2,125 @@
 #'
 #' @param id Module namespace ID.
 #' @param language Language code ("en" or "fr").
+#' @param sections Section checklist, from [mod_settings_sections_ui()].
 #'
 #' @return A Shiny UI element.
 #'
 #' @keywords internal
-mod_report_ui <- function(id, language = "en") {
+mod_report_ui <- function(id, language = "en", sections = NULL) {
   ns <- shiny::NS(id)
+  label <- function(key) i18n_text(key, language)
 
   bslib::layout_columns(
-    col_widths = c(5, 7),
+    col_widths = bslib::breakpoints(sm = 12, lg = c(4, 8)),
     fill = FALSE,
+    class = "align-items-start",
 
-    # Configuration panel
-    bslib::card(
-      bslib::card_header(
-        shiny::span(
-          shiny::icon("cog"),
-          shiny::span(id = ns("report_config_header"), tr("report_config", language))
-        )
+    shiny::div(
+      class = "panel report-form",
+      i18n_text("report_config", language, shiny::h2, class = "panel-title"),
+
+      shiny::selectInput(
+        ns("report_template"),
+        label = label("report_template"),
+        choices = report_template_choices(language),
+        selected = "standard",
+        width = "100%"
       ),
-      bslib::card_body(
-        shiny::selectInput(
-          ns("report_template"),
-          label = tr("report_template", language),
-          choices = stats::setNames(
-            c("standard", "udem_plain"),
-            c(
-              tr("template_standard", language),
-              tr("template_udem_plain", language)
+      shiny::textInput(ns("technician"), label = label("technician"), width = "100%"),
+      shiny::dateInput(
+        ns("signature_date"),
+        label = label("signature_date"),
+        value = Sys.Date(),
+        language = if (language == "fr") "fr" else "en",
+        width = "100%"
+      ),
+      shiny::textAreaInput(
+        ns("clinical_notes"),
+        label = label("clinical_notes"),
+        rows = 4,
+        width = "100%"
+      ),
+      sections,
+
+      bslib::accordion(
+        id = ns("header_accordion"),
+        open = FALSE,
+        bslib::accordion_panel(
+          title = label("report_header"),
+          value = "header",
+          shiny::textInput(
+            ns("institution"),
+            label = label("institution"),
+            value = paste0(
+              "Universit\u00e9 de Montr\u00e9al \u2014 Centre \u00c9PIC, ",
+              "Institut de Cardiologie de Montr\u00e9al"
+            ),
+            width = "100%"
+          ),
+          shiny::textInput(
+            ns("lab_name"),
+            label = label("lab_name"),
+            value = "Laboratoire de physiologie de l'exercice et de bio\u00e9nerg\u00e9tique appliqu\u00e9e (LPEBA)",
+            width = "100%"
+          ),
+          shiny::textInput(
+            ns("lab_url"),
+            label = label("lab_url"),
+            value = "https://bioenergeticslab.ca/",
+            width = "100%"
+          ),
+          # The PDF header always carries the EPIC and LPEBA logos. Only the
+          # first one can be replaced.
+          shiny::selectInput(
+            ns("logo_choice"),
+            label = label("logo"),
+            choices = report_logo_choices(language),
+            selected = "udem",
+            width = "100%"
+          ),
+          shiny::conditionalPanel(
+            condition = "input.logo_choice == 'custom'",
+            ns = ns,
+            shiny::fileInput(
+              ns("logo_custom"),
+              label = label("logo_upload"),
+              buttonLabel = label("browse"),
+              placeholder = "",
+              accept = c(".png", ".jpg", ".jpeg"),
+              width = "100%"
             )
-          ),
-          selected = "standard"
-        ),
-
-        shiny::textInput(
-          ns("institution"),
-          label = tr("institution", language),
-          value = paste0(
-            "Universit\u00e9 de Montr\u00e9al \u2014 Centre \u00c9PIC, ",
-            "Institut de Cardiologie de Montr\u00e9al"
-          ),
-          placeholder = "e.g., Universit\u00e9 de Montr\u00e9al"
-        ),
-        shiny::textInput(
-          ns("lab_name"),
-          label = tr("lab_name", language),
-          value = "Laboratoire de physiologie de l'exercice et de bio\u00e9nerg\u00e9tique appliqu\u00e9e (LPEBA)",
-          placeholder = "e.g., Exercise Physiology Lab"
-        ),
-        shiny::textInput(
-          ns("lab_url"),
-          label = "URL",
-          value = "https://bioenergeticslab.ca/",
-          placeholder = "https://..."
-        ),
-
-        # Logo selection
-        shiny::selectInput(
-          ns("logo_choice"),
-          label = tr("logo", language),
-          choices = stats::setNames(
-            c("both", "udem", "epic", "none", "custom"),
-            c(
-              tr("logo_both", language),
-              tr("logo_udem", language),
-              tr("logo_epic", language),
-              tr("logo_none", language),
-              tr("logo_custom", language)
-            )
-          ),
-          selected = "both"
-        ),
-
-        # Conditional file upload for custom logo
-        shiny::conditionalPanel(
-          condition = sprintf("input['%s'] == 'custom'", ns("logo_choice")),
-          shiny::fileInput(
-            ns("logo_custom"),
-            label = tr("logo_upload", language),
-            accept = c(".png", ".jpg", ".jpeg")
           )
-        ),
-
-        # Logo preview
-        shiny::uiOutput(ns("logo_preview")),
-
-        shiny::textInput(
-          ns("technician"),
-          label = tr("technician", language)
-        ),
-        shiny::dateInput(
-          ns("signature_date"),
-          label = tr("signature_date", language),
-          value = Sys.Date(),
-          language = if (language == "fr") "fr" else "en"
-        ),
-        shiny::textAreaInput(
-          ns("clinical_notes"),
-          label = tr("clinical_notes", language),
-          rows = 4,
-          placeholder = tr("clinical_notes_placeholder", language)
         )
-      ),
-      bslib::card_footer(
-        shiny::uiOutput(ns("generate_report_btn"))
       )
     ),
 
-    # Preview panel
-    bslib::card(
-      bslib::card_header(
-        shiny::span(
-          shiny::icon("eye"),
-          shiny::span(id = ns("report_preview_header"), tr("report_preview", language))
-        )
+    shiny::div(
+      class = "stack",
+      # Beside the title of the preview, so the action is in view as soon as
+      # the tab opens.
+      shiny::div(
+        class = "report-preview-head",
+        i18n_text("nav_preview", language, shiny::h2, class = "panel-title"),
+        shiny::uiOutput(ns("generate_report_btn"), class = "report-generate")
       ),
-      bslib::card_body(
-        shiny::uiOutput(ns("preview_content"))
-      )
+      shiny::uiOutput(ns("preview_omitted")),
+      shiny::uiOutput(ns("preview_content"))
     )
+  )
+}
+
+report_template_choices <- function(language) {
+  stats::setNames(
+    c("standard", "udem_plain"),
+    c(tr("template_standard", language), tr("template_udem_plain", language))
+  )
+}
+
+report_logo_choices <- function(language) {
+  stats::setNames(
+    c("udem", "custom"),
+    c(tr("logo_udem", language), tr("logo_custom", language))
   )
 }
 
@@ -129,190 +129,112 @@ mod_report_ui <- function(id, language = "en") {
 #' @param id Module namespace ID.
 #' @param language Reactive language value.
 #' @param analysis Reactive CpetAnalysis object from results module.
+#' @param settings Reactive settings list from the settings module.
+#' @param rpe,lactate Reactives with the effort rating and the blood lactate
+#'   entered on the Quality tab, or `NULL`.
+#' @param test Reactive that changes when another test is opened.
 #'
 #' @keywords internal
-mod_report_server <- function(id, language, analysis, settings = shiny::reactive(list())) {
+mod_report_server <- function(id, language, analysis, settings = shiny::reactive(list()),
+                              rpe = shiny::reactive(NULL),
+                              lactate = shiny::reactive(NULL),
+                              test = shiny::reactive(NULL)) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
 
-    udem_logo <- function() {
-      system.file("assets", "Ec-_kinesiologie_-act_-phy_officiel-RVB.png",
-                  package = "cardiometR")
-    }
-    epic_logo <- function() {
-      system.file("assets", "Centre_EPIC_ICM.jpg", package = "cardiometR")
-    }
-
-    # Every logo the report header shows. The default pairs the two
-    # institutions, which is how the reports are signed.
-    logo_paths <- shiny::reactive({
-      choice <- input$logo_choice %||% "both"
-
-      switch(choice,
-        both = c(udem_logo(), epic_logo()),
-        udem = udem_logo(),
-        epic = epic_logo(),
-        custom = if (!is.null(input$logo_custom)) input$logo_custom$datapath else character(),
-        character()
-      )
+    # The notes are about one person and must not reach the next report.
+    shiny::observeEvent(test(), {
+      shiny::updateTextAreaInput(session, "clinical_notes", value = "")
     })
 
-    # The report config carries a single path, so a paired header falls
-    # back to the institutional logo.
-    logo_path <- shiny::reactive({
-      paths <- logo_paths()
-      if (length(paths) == 0) NULL else paths[[1]]
+    asset <- function(file) system.file("assets", file, package = "cardiometR")
+
+    # A file is accepted as a logo when its first bytes are those of a PNG or
+    # a JPEG, whatever its extension.
+    custom_logo <- shiny::reactive({
+      info <- input$logo_custom
+      if (is.null(info)) return(NULL)
+      bytes <- readBin(info$datapath, "raw", n = 8)
+      mime <- if (identical(bytes[1:4], as.raw(c(0x89, 0x50, 0x4E, 0x47)))) {
+        "image/png"
+      } else if (identical(bytes[1:2], as.raw(c(0xFF, 0xD8)))) {
+        "image/jpeg"
+      }
+      if (is.null(mime)) return(NULL)
+      list(path = info$datapath, mime = mime)
     })
 
-    # Validate custom logo upload (PNG/JPEG magic bytes)
     shiny::observeEvent(input$logo_custom, {
-      file_info <- input$logo_custom
-      shiny::req(file_info)
-      raw_bytes <- readBin(file_info$datapath, "raw", n = 8)
-      is_png <- identical(raw_bytes[1:4], as.raw(c(0x89, 0x50, 0x4E, 0x47)))
-      is_jpeg <- identical(raw_bytes[1:2], as.raw(c(0xFF, 0xD8)))
-      if (!is_png && !is_jpeg) {
-        shiny::showNotification(
-          tr("file_invalid", language()),
-          type = "warning",
-          duration = 5
-        )
+      if (is.null(custom_logo())) {
+        shiny::showNotification(tr("logo_invalid", language()),
+                                type = "warning", duration = 8)
       }
     })
 
-    # Browser source for one logo file.
-    logo_src <- function(path) {
-      if (is.null(path) || !nzchar(path) || !file.exists(path)) return(NULL)
-
-      if (identical(input$logo_choice, "custom")) {
-        img_bytes <- readBin(path, "raw", file.info(path)$size)
-        img_b64 <- jsonlite::base64_enc(img_bytes)
-        ext <- tolower(tools::file_ext(input$logo_custom$name))
-        mime <- switch(ext,
-          png = "image/png",
-          jpg = "image/jpeg",
-          jpeg = "image/jpeg",
-          "image/png"
-        )
-        paste0("data:", mime, ";base64,", img_b64)
+    # The logo that takes the first place in the header.
+    logo_path <- shiny::reactive({
+      if (identical(input$logo_choice, "custom") && !is.null(custom_logo())) {
+        custom_logo()$path
       } else {
-        paste0("cardiometR/", basename(path))
+        asset("Ec-_kinesiologie_-act_-phy_officiel-RVB.png")
       }
-    }
-
-    # Render logo preview
-    output$logo_preview <- shiny::renderUI({
-      srcs <- Filter(Negate(is.null), lapply(logo_paths(), logo_src))
-      if (length(srcs) == 0) return(NULL)
-
-      shiny::div(
-        class = "logo-preview",
-        mapply(
-          function(src, i) {
-            shiny::tagList(
-              if (i > 1) shiny::span(class = "logo-preview-divider"),
-              shiny::img(src = src, alt = "Logo preview", class = "logo-preview-img")
-            )
-          },
-          srcs, seq_along(srcs), SIMPLIFY = FALSE
-        )
-      )
     })
+
+    # Browser sources of the three logos, in printing order.
+    logo_sources <- shiny::reactive({
+      first <- if (identical(input$logo_choice, "custom") && !is.null(custom_logo())) {
+        path <- custom_logo()$path
+        paste0("data:", custom_logo()$mime, ";base64,",
+               jsonlite::base64_enc(readBin(path, "raw", file.info(path)$size)))
+      } else {
+        "cardiometR/Ec-_kinesiologie_-act_-phy_officiel-RVB.png"
+      }
+      c(first, "cardiometR/Centre_EPIC_ICM.jpg", "cardiometR/lpeba_logo.svg")
+    })
+
+    is_plain_template <- shiny::reactive({
+      identical(input$report_template %||% "standard", "udem_plain")
+    })
+
+    # Sections the PDF will contain.
+    included <- function(section) section %in% settings()$report_sections
 
     output$generate_report_btn <- shiny::renderUI({
+      lang <- language()
       if (is_typst_available()) {
-        shiny::tagList(
-          shiny::downloadButton(
-            ns("generate_report"),
-            label = tr("generate_report", language()),
-            class = "btn-primary w-100",
-            icon = shiny::icon("file-pdf")
-          ),
-          shiny::tags$small(
-            class = "text-muted d-block mt-2 text-center",
-            tr("report_render_note", language())
-          )
-        )
-      } else {
-        shiny::tagList(
-          shiny::tags$button(
-            type = "button",
-            class = "btn btn-secondary w-100",
-            disabled = "disabled",
-            shiny::icon("file-pdf"),
-            tr("generate_report", language())
-          ),
-          shiny::div(
-            class = "alert alert-warning small mt-2 mb-0",
-            shiny::tags$strong(tr("report_pdf_unavailable", language())),
-            shiny::tags$br(),
-            tr("report_pdf_fix", language())
-          )
-        )
+        return(shiny::downloadButton(
+          ns("generate_report"),
+          label = tr("generate_report", lang),
+          class = "btn-primary",
+          icon = NULL
+        ))
       }
+      shiny::tagList(
+        shiny::tags$button(
+          type = "button",
+          class = "btn btn-primary",
+          disabled = "disabled",
+          tr("generate_report", lang)
+        ),
+        notice("caution", tr("report_pdf_unavailable", lang),
+               shiny::p(tr("report_pdf_fix", lang)))
+      )
     })
 
+    # Static labels follow the language in the browser; choices need the server.
     shiny::observeEvent(language(), {
       lang <- language()
-
-      # Update card headers via JS
-      session$sendCustomMessage("update_text", as.list(stats::setNames(
-        c(tr("report_config", lang), tr("report_preview", lang)),
-        c(ns("report_config_header"), ns("report_preview_header"))
-      )))
-
-      # Update input labels
-      shiny::updateTextInput(session, "institution", label = tr("institution", lang))
-      shiny::updateTextInput(session, "lab_name", label = tr("lab_name", lang))
-      shiny::updateTextInput(session, "technician", label = tr("technician", lang))
-
-      # dateInput and textAreaInput labels via JS (no native update* for label)
-      session$sendCustomMessage("update_input_label",
-        list(id = ns("signature_date"), label = tr("signature_date", lang))
-      )
-      session$sendCustomMessage("update_input_label",
-        list(id = ns("clinical_notes"), label = tr("clinical_notes", lang))
-      )
-
-      # fileInput label via JS
-      session$sendCustomMessage("update_input_label",
-        list(id = ns("logo_custom"), label = tr("logo_upload", lang))
-      )
-
-      # Logo choice dropdown
-      selected_logo <- input$logo_choice %||% "both"
       shiny::updateSelectInput(
-        session,
-        "logo_choice",
-        label = tr("logo", lang),
-        choices = stats::setNames(
-          c("both", "udem", "epic", "none", "custom"),
-          c(
-            tr("logo_both", lang),
-            tr("logo_udem", lang),
-            tr("logo_epic", lang),
-            tr("logo_none", lang),
-            tr("logo_custom", lang)
-          )
-        ),
-        selected = selected_logo
+        session, "logo_choice",
+        choices = report_logo_choices(lang),
+        selected = input$logo_choice %||% "udem"
       )
-
-      selected_tpl <- input$report_template %||% "standard"
       shiny::updateSelectInput(
-        session,
-        "report_template",
-        label = tr("report_template", lang),
-        choices = stats::setNames(
-          c("standard", "udem_plain"),
-          c(
-            tr("template_standard", lang),
-            tr("template_udem_plain", lang)
-          )
-        ),
-        selected = selected_tpl
+        session, "report_template",
+        choices = report_template_choices(lang),
+        selected = input$report_template %||% "standard"
       )
-    })
+    }, ignoreInit = TRUE)
 
     # Build ReportConfig from inputs
     report_config <- shiny::reactive({
@@ -322,242 +244,212 @@ mod_report_server <- function(id, language, analysis, settings = shiny::reactive
         lab_name = if (nchar(input$lab_name %||% "") > 0) input$lab_name else NULL,
         lab_url = if (nchar(input$lab_url %||% "") > 0) input$lab_url else NULL,
         logo_path = logo_path(),
-        technician = if (nchar(input$technician %||% "") > 0) input$technician else NULL
+        technician = if (nchar(input$technician %||% "") > 0) input$technician else NULL,
+        expected_vo2_equation = settings()$expected_equation,
+        expected_efficiency = (settings()$gross_efficiency %||% default_gross_efficiency_pct) / 100
       )
+    })
+
+    # What the PDF leaves out, stated before it is generated.
+    output$preview_omitted <- shiny::renderUI({
+      shiny::req(analysis())
+      lang <- language()
+      if (is_plain_template()) {
+        return(notice("neutral", tr("template_plain_note", lang)))
+      }
+      a <- analysis()
+      sections <- settings()$report_sections
+      # The PDF omits the longitudinal section when there is nothing to compare.
+      no_prior <- if ("longitudinal" %in% sections &&
+                      is.null(longitudinal_prior(a@data@participant@id,
+                                                 a@data@metadata@test_date))) {
+        shiny::p(tr("report_no_prior", lang))
+      }
+      left_out <- setdiff(names(report_section_keys), sections)
+      if (length(left_out) == 0) {
+        return(if (!is.null(no_prior)) notice("neutral", no_prior))
+      }
+      # The number of omitted sections is not a fault; missing results are.
+      status <- if (any(c("graphs", "thresholds") %in% left_out)) "caution" else "neutral"
+      names <- vapply(report_section_keys[left_out], tr_ui, character(1), language = lang)
+      notice(status, tr("report_omitted", lang),
+             shiny::p(paste0(paste(names, collapse = ", "), ".")),
+             no_prior)
     })
 
     # Preview content
     output$preview_content <- shiny::renderUI({
       a <- analysis()
-      lang <- language()
-
-      if (is.null(a)) {
-        return(
-          shiny::div(
-            class = "text-muted text-center py-5",
-            shiny::icon("file-circle-question", class = "fa-3x mb-3"),
-            shiny::p(tr("upload_prompt", lang))
-          )
-        )
-      }
+      shiny::req(a)
+      # The plain-language template exists in French only.
+      lang <- if (is_plain_template()) "fr" else language()
 
       p <- a@data@participant
       m <- a@data@metadata
       peaks <- a@peaks
+      th <- a@thresholds
 
-      metric_cell <- function(label, value, unit) {
-        shiny::div(
-          class = "preview-metric",
-          shiny::div(class = "preview-metric-label", label),
-          shiny::div(class = "preview-metric-value", value),
-          shiny::div(class = "preview-metric-unit", unit)
-        )
-      }
       kv <- function(key, value) {
         shiny::div(
           class = "preview-kv",
-          shiny::span(class = "preview-kv-key", key),
-          shiny::span(value)
+          shiny::tags$dt(tr_ui(key, lang)),
+          shiny::tags$dd(value)
         )
       }
+      section <- function(title, ...) {
+        shiny::div(class = "preview-section",
+                   shiny::h3(class = "preview-section-title", title), ...)
+      }
+      number <- function(x) {
+        if (!has_value(x)) "\u2013" else as.character(round(x))
+      }
+      threshold_row <- function(id) {
+        read <- function(field) S7::prop(th, paste0(id, "_", field))
+        vo2 <- read("vo2")
+        if (!has_value(vo2)) return(NULL)
+        shiny::tags$tr(
+          shiny::tags$th(scope = "row", tr(paste0(id, "_short"), lang)),
+          shiny::tags$td(paste(number(vo2), "mL/min")),
+          shiny::tags$td(paste(number(read("hr")), tr("unit_bpm", lang))),
+          shiny::tags$td(paste(number(read("power")), tr("unit_watts", lang)))
+        )
+      }
+      # Only what the PDF will print: the longitudinal section needs an
+      # earlier test.
+      other_sections <- setdiff(
+        intersect(names(report_section_keys), settings()$report_sections),
+        c("graphs", "thresholds",
+          if (is.null(longitudinal_prior(p@id, m@test_date))) "longitudinal")
+      )
+      on_treadmill <- identical(settings()$modality, "treadmill") &&
+        !is.null(peaks) && has_value(peaks@speed_peak)
 
       shiny::div(
         class = "report-preview-paper",
-        # Header: the logos and the two institution lines, as printed.
+        lang = lang,
         shiny::div(
           class = "preview-header",
-          local({
-            srcs <- Filter(Negate(is.null), lapply(logo_paths(), logo_src))
-            if (length(srcs) == 0) return(NULL)
-            shiny::div(
-              class = "preview-header-logos",
-              lapply(srcs, function(src) {
-                shiny::img(src = src, alt = "", class = "preview-header-logo")
-              })
-            )
-          }),
+          shiny::div(
+            class = "preview-header-logos",
+            lapply(logo_sources(), function(src) {
+              shiny::img(src = src, alt = "", class = "preview-header-logo")
+            })
+          ),
           shiny::div(
             class = "preview-header-text",
-            if (nzchar(input$institution %||% "")) {
-              shiny::div(class = "preview-institution", input$institution)
-            },
-            if (nzchar(input$lab_name %||% "")) {
-              shiny::div(
-                class = "preview-lab",
-                input$lab_name,
-                if (nzchar(input$lab_url %||% "")) {
-                  shiny::tagList(" \u00b7 ", sub("^https?://", "", sub("/$", "", input$lab_url)))
-                }
-              )
-            }
+            shiny::div(class = "preview-institution", input$institution),
+            shiny::div(input$lab_name)
           )
         ),
 
-        # Title
-        shiny::h4(class = "text-center my-3", tr("title", lang)),
+        shiny::h2(class = "preview-title", tr("title", lang)),
 
-        # Patient and test blocks
         shiny::div(
-          class = "row mb-3",
-          shiny::div(
-            class = "col-6",
-            shiny::tags$strong(tr("section_patient", lang)),
-            shiny::div(
-              class = "mt-2",
-              kv(tr("participant_name", lang), p@name),
-              kv(tr("participant_age", lang),
-                 paste(format_age(p@age), tr("unit_years", lang))),
-              kv(tr("participant_sex", lang),
+          class = "preview-columns",
+          section(
+            tr("section_patient", lang),
+            shiny::tags$dl(
+              kv("participant_name", p@name),
+              kv("participant_age", paste(format_age(p@age), tr("unit_years", lang))),
+              kv("participant_sex",
                  switch(p@sex,
                         "M" = tr("male", lang),
                         "F" = tr("female", lang),
                         tr("other", lang))),
-              kv(tr("participant_weight", lang), paste(p@weight_kg, "kg"))
+              kv("participant_weight", paste(p@weight_kg, "kg"))
             )
           ),
-          shiny::div(
-            class = "col-6",
-            shiny::tags$strong(tr("section_test", lang)),
-            shiny::div(
-              class = "mt-2",
-              kv(tr("test_date", lang), format(m@test_date, "%Y-%m-%d")),
-              kv(tr("protocol", lang), m@protocol),
-              kv(tr("device", lang), m@device),
-              kv(tr("modality_label", lang),
-                 switch(settings()$modality %||% "cycling",
-                        treadmill = tr("modality_treadmill", lang),
-                        other = tr("modality_other", lang),
-                        tr("modality_cycling", lang)))
+          section(
+            tr("section_test", lang),
+            shiny::tags$dl(
+              kv("test_date", format(m@test_date, "%Y-%m-%d")),
+              kv("protocol", m@protocol),
+              kv("device", m@device),
+              kv("modality_label",
+                 tr(paste0("modality_", settings()$modality %||% "cycling"), lang))
             )
           )
         ),
 
-        # Peak values as a metric row
-        shiny::div(
-          class = "preview-panel",
-          shiny::tags$strong(tr("peak_values", lang)),
+        section(
+          tr("peak_values", lang),
           if (is.null(peaks)) {
-            shiny::p(class = "small text-muted mb-0 mt-2", tr("message_no_data", lang))
+            shiny::p(tr("message_no_data", lang))
           } else {
             shiny::div(
               class = "preview-metric-row",
-              metric_cell("VO2", sprintf("%.1f", peaks@vo2_kg_peak),
+              metric_cell("VO\u2082", fmt_number(peaks@vo2_kg_peak, 1),
                           tr("unit_ml_kg_min", lang)),
-              metric_cell(tr("hr", lang),
-                          if (!is.null(peaks@hr_peak)) round(peaks@hr_peak) else "--",
-                          tr("unit_bpm", lang)),
-              metric_cell(tr("power", lang),
-                          if (!is.null(peaks@power_peak)) round(peaks@power_peak) else "--",
-                          tr("unit_watts", lang)),
-              metric_cell(tr("rer", lang), sprintf("%.2f", peaks@rer_peak), "")
+              metric_cell(tr("hr", lang), number(peaks@hr_peak), tr("unit_bpm", lang)),
+              if (on_treadmill) {
+                metric_cell(tr("peak_speed", lang), fmt_number(peaks@speed_peak, 1),
+                            tr("unit_kmh", lang))
+              } else {
+                metric_cell(tr("power", lang), number(peaks@power_peak),
+                            tr("unit_watts", lang))
+              },
+              metric_cell(tr("rer", lang), fmt_number(peaks@rer_peak, 2))
             )
           }
         ),
 
-        # The two figures or plain-language definitions table, depending on template.
-        if (identical(input$report_template %||% "standard", "udem_plain")) {
-          shiny::div(
-            class = "mt-3 pt-3 border-top",
-            shiny::tags$strong(tr("definitions_section", lang)),
-            shiny::tags$table(
-              class = "table table-sm mt-2 mb-1 small",
-              shiny::tags$thead(shiny::tags$tr(
-                shiny::tags$th("Terme"),
-                shiny::tags$th("D\u00e9finition")
-              )),
-              shiny::tags$tbody(
-                shiny::tags$tr(
-                  shiny::tags$td(shiny::tags$strong("Aptitude a\u00e9robie (VO2max / VO2pic)")),
-                  shiny::tags$td("Quantit\u00e9 maximale d'oxyg\u00e8ne utilis\u00e9e par minute par kilo (mL/kg/min). VO2max refl\u00e8te un plateau ; VO2pic est la valeur maximale mesur\u00e9e sans plateau.")
-                ),
-                shiny::tags$tr(
-                  shiny::tags$td(shiny::tags$strong("Puissance maximale relative")),
-                  shiny::tags$td("Puissance maximale atteinte rapport\u00e9e au poids corporel (W/kg).")
-                ),
-                shiny::tags$tr(
-                  shiny::tags$td(shiny::tags$strong("VE (ventilation)")),
-                  shiny::tags$td("Volume d'air ventil\u00e9 en une minute (L/min).")
-                ),
-                shiny::tags$tr(
-                  shiny::tags$td(shiny::tags$strong("RER (quotient d'\u00e9change respiratoire)")),
-                  shiny::tags$td("Rapport VCO2 / VO2 : ~0,7 pour les graisses, ~1,0 pour les glucides, > 1,10 \u00e0 l'effort maximal.")
-                ),
-                shiny::tags$tr(
-                  shiny::tags$td(shiny::tags$strong("Deuxi\u00e8me seuil ventilatoire (SV2)")),
-                  shiny::tags$td("Intensit\u00e9 au-del\u00e0 de laquelle la ventilation augmente de fa\u00e7on disproportionn\u00e9e par rapport au CO2.")
-                )
-              )
-            ),
-            shiny::tags$small(
-              class = "text-muted d-block",
-              "D\u00e9finitions adapt\u00e9es du glossaire de Thibault, Institut national du sport du Qu\u00e9bec."
-            )
+        if (is_plain_template()) {
+          section(
+            tr("definitions_section", lang),
+            shiny::p(tr("preview_definitions", lang))
           )
         } else {
-          shiny::div(
-            class = "preview-plot-row",
-            shiny::div(
-              class = "preview-plot",
-              shiny::div(class = "preview-plot-title", tr("plot_vslope", lang)),
-              shiny::plotOutput(ns("preview_plot_vslope"), height = "250px")
-            ),
-            shiny::div(
-              class = "preview-plot",
-              shiny::div(class = "preview-plot-title", tr("plot_predicted", lang)),
-              shiny::plotOutput(ns("preview_plot_predicted"), height = "250px")
-            )
+          shiny::tagList(
+            if (included("thresholds") && !is.null(th)) {
+              section(
+                tr("threshold_results", lang),
+                shiny::tags$table(
+                  class = "table table-clean",
+                  shiny::tags$tbody(threshold_row("vt1"), threshold_row("vt2"))
+                ),
+                if (!is.null(describe_threshold_methods(th, lang))) {
+                  shiny::p(
+                    class = "field-help",
+                    with_colon(tr("method_label", lang), lang),
+                    describe_threshold_methods(th, lang)
+                  )
+                }
+              )
+            },
+            if (included("graphs")) {
+              shiny::div(
+                class = "preview-plot-row",
+                section(tr("plot_vslope", lang),
+                        shiny::plotOutput(ns("preview_plot_vslope"), height = "250px")),
+                section(tr_ui("plot_predicted", lang),
+                        shiny::plotOutput(ns("preview_plot_predicted"), height = "250px"))
+              )
+            },
+            if (length(other_sections) > 0) {
+              section(
+                tr("report_also_includes", lang),
+                shiny::tags$ul(
+                  class = "preview-sections",
+                  lapply(report_section_keys[other_sections], function(key) {
+                    shiny::tags$li(tr_ui(key, lang))
+                  })
+                )
+              )
+            }
           )
         },
 
-        # Thresholds if available
-        if (!is.null(a@thresholds) && !is.null(a@thresholds@vt1_vo2) && !is.na(a@thresholds@vt1_vo2)) {
-          shiny::div(
-            class = "mt-3 pt-3 border-top",
-            shiny::tags$strong(tr("threshold_results", lang)),
-            shiny::p(
-              class = "small mt-2 mb-0",
-              sprintf("%s: %.0f mL/min", tr("vt1_short", lang), a@thresholds@vt1_vo2),
-              if (!is.null(a@thresholds@vt2_vo2) && !is.na(a@thresholds@vt2_vo2)) {
-                sprintf(" \u00b7 %s: %.0f mL/min", tr("vt2_short", lang), a@thresholds@vt2_vo2)
-              }
-            )
-          )
+        if (nzchar(trimws(input$clinical_notes %||% ""))) {
+          section(tr("clinical_notes", lang),
+                  shiny::p(class = "preview-notes", input$clinical_notes))
         },
 
-        # Clinical notes preview
-        if (nzchar(input$clinical_notes %||% "")) {
-          shiny::div(
-            class = "mt-3 pt-3 border-top",
-            shiny::tags$strong(tr("clinical_notes", lang)),
-            shiny::p(class = "small mt-2 mb-0 fst-italic", input$clinical_notes)
-          )
-        },
-
-        # Footer: how the numbers were produced, and who signs.
         shiny::div(
-          class = "preview-footer",
-          shiny::div(
-            class = "preview-footer-note",
-            sprintf(
-              "cardiometR %s \u00b7 %s",
-              utils::packageVersion("cardiometR"),
-              sprintf(tr("preview_averaging_note", lang),
-                      settings()$averaging_window %||% 30)
-            ),
-            shiny::tags$br(),
-            sprintf(tr("preview_threshold_note", lang),
-                    format(input$signature_date %||% Sys.Date(), "%Y-%m-%d"))
-          ),
-          shiny::div(
-            class = "preview-signature",
-            shiny::div(class = "preview-signature-line"),
-            shiny::div(
-              class = "preview-signature-name",
-              if (nzchar(input$technician %||% "")) input$technician else tr("technician", lang)
-            )
-          )
+          class = "preview-signature",
+          shiny::div(if (nzchar(input$technician %||% "")) input$technician else tr("technician", lang)),
+          shiny::div(format(input$signature_date %||% Sys.Date(), "%Y-%m-%d"))
         )
-      )  # end report-preview-paper div
+      )
     })
 
     # The preview figures. They use the same functions the PDF uses, so
@@ -566,7 +458,7 @@ mod_report_server <- function(id, language, analysis, settings = shiny::reactive
       a <- analysis()
       shiny::req(a)
       plot_v_slope(a, language = language(), dark = FALSE)
-    }, res = 96)
+    }, res = 96, alt = shiny::reactive(tr("alt_vslope", language())))
 
     output$preview_plot_predicted <- shiny::renderPlot({
       a <- analysis()
@@ -584,7 +476,7 @@ mod_report_server <- function(id, language, analysis, settings = shiny::reactive
         show_citation = FALSE,
         dark = FALSE
       )
-    }, res = 96)
+    }, res = 96, alt = shiny::reactive(tr("plot_predicted", language())))
 
     # Download handler for PDF generation
     output$generate_report <- shiny::downloadHandler(
@@ -635,6 +527,8 @@ mod_report_server <- function(id, language, analysis, settings = shiny::reactive
                   lab_url = cfg@lab_url,
                   logo_path = cfg@logo_path,
                   technician = cfg@technician,
+                  expected_vo2_equation = cfg@expected_vo2_equation,
+                  expected_efficiency = cfg@expected_efficiency,
                   template = tpl_udem
                 )
               }
@@ -647,7 +541,9 @@ mod_report_server <- function(id, language, analysis, settings = shiny::reactive
                 athlete_level = s$athlete_level %||% "recreational",
                 clinical_notes = input$clinical_notes,
                 report_sections = s$report_sections,
-                signature_date = input$signature_date
+                signature_date = input$signature_date,
+                rpe = rpe(),
+                lactate = lactate()
               )
             }, error = function(e) {
               err_msg <- conditionMessage(e)

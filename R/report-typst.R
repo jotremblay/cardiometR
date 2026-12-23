@@ -603,13 +603,15 @@ create_summary_table <- function(analysis, language = "en", prediction_source = 
 #' @param analysis A [CpetAnalysis] object.
 #' @param labels The label list for the report language.
 #' @param language Language code.
+#' @param rpe,lactate Optional effort rating and blood lactate.
 #'
 #' @return A named list of template values.
 #'
 #' @keywords internal
-build_validity_block <- function(analysis, labels, language = "en") {
+build_validity_block <- function(analysis, labels, language = "en",
+                                 rpe = NULL, lactate = NULL) {
   criteria <- tryCatch(
-    assess_maximal_criteria(analysis@data),
+    assess_maximal_criteria(analysis@data, rpe = rpe, lactate = lactate),
     error = function(e) NULL
   )
   if (is.null(criteria)) {
@@ -617,6 +619,7 @@ build_validity_block <- function(analysis, labels, language = "en") {
   }
 
   confirmed <- identical(criteria@determination, "maximal")
+  likely <- identical(criteria@determination, "likely_maximal")
   peaks <- analysis@peaks
 
   detail_parts <- character()
@@ -634,10 +637,16 @@ build_validity_block <- function(analysis, labels, language = "en") {
 
   list(
     has_validity = TRUE,
-    validity_color = if (confirmed) "ok" else "vt1_col",
+    validity_color = if (confirmed || likely) "ok" else "vt1_col",
     validity_title = sprintf(
       "%s \u2014 %d/%d %s",
-      if (confirmed) labels$validity_confirmed else labels$validity_not_confirmed,
+      if (confirmed) {
+        labels$validity_confirmed
+      } else if (likely) {
+        tr("validity_likely", language)
+      } else {
+        labels$validity_not_confirmed
+      },
       criteria@criteria_met,
       criteria@criteria_available,
       labels$label_criteria_of
@@ -656,12 +665,14 @@ build_validity_block <- function(analysis, labels, language = "en") {
 #' @param config A [ReportConfig] object.
 #' @param labels The label list for the report language.
 #' @param language Language code.
+#' @param figures Whether the report contains the figures. The expected VO2 is
+#'   shown only there, so its equation is listed only with them.
 #'
 #' @return A named list of template values.
 #'
 #' @keywords internal
 build_analysis_params_block <- function(analysis, config, labels,
-                                        language = "en") {
+                                        language = "en", figures = TRUE) {
   # Window used for peak detection; the data slot only holds the sampling
   # interval of an already-averaged file (e.g. 10 s), not the analysis window.
   window_s <- tryCatch(analysis@peaks@averaging_s, error = function(e) NULL) %||%
@@ -676,13 +687,7 @@ build_analysis_params_block <- function(analysis, config, labels,
   }
 
   thresholds <- analysis@thresholds
-  threshold_desc <- if (is.null(thresholds) || is.null(thresholds@vt1_method)) {
-    "\u2014"
-  } else if (identical(thresholds@vt1_method, "manual")) {
-    tr("threshold_method_manual", language)
-  } else {
-    thresholds@vt1_method
-  }
+  threshold_desc <- describe_threshold_methods(thresholds, language) %||% "\u2014"
 
   predicted_source <- switch(config@prediction_source %||% "jones",
     prefaut = "Pr\u00e9faut",
@@ -706,6 +711,13 @@ build_analysis_params_block <- function(analysis, config, labels,
   # block loses a row and the grid falls out of step.
   as_cell <- function(x) {
     if (is.null(x) || length(x) == 0 || is.na(x[[1]])) "\u2014" else as.character(x[[1]])
+  }
+  expected <- if (figures) {
+    describe_expected_vo2(analysis_modality(analysis), config@expected_vo2_equation,
+                          config@expected_efficiency, language, limits = FALSE)
+  }
+  if (!is.null(expected)) {
+    rows <- append(rows, list(list(labels$param_expected, expected)), after = 5)
   }
   rows <- lapply(rows, function(row) c(as_cell(row[[1]]), as_cell(row[[2]])))
 
@@ -857,10 +869,10 @@ build_udem_plain_template <- function(analysis,
   th <- analysis@thresholds
   vo2_pk <- tryCatch(analysis@peaks@vo2_peak, error = function(e) NA_real_)
   fmt_cell <- function(val) {
-    if (is.null(val) || !is.finite(val)) "\u2014" else as.character(round(val))
+    if (!has_value(val)) "\u2014" else as.character(round(val))
   }
   fmt_pct <- function(val) {
-    if (is.null(val) || !is.finite(val) || !is.finite(vo2_pk) || vo2_pk <= 0) "\u2014"
+    if (!has_value(val) || !has_value(vo2_pk) || vo2_pk <= 0) "\u2014"
     else paste0(round(100 * val / vo2_pk), " %")
   }
 
@@ -889,13 +901,16 @@ build_udem_plain_template <- function(analysis,
   txt <- sub("%%VT1ROW%%", vt1_row, txt, fixed = TRUE)
   txt <- sub("%%VT2ROW%%", vt2_row, txt, fixed = TRUE)
 
-  if (has_sv1) {
-    txt <- sub(
-      "#caption[Le premier seuil ventilatoire (SV1) ne peut pas \u00eatre d\u00e9tect\u00e9 : le test d\u00e9bute \u00e0 une intensit\u00e9 d\u00e9j\u00e0 sup\u00e9rieure \u00e0 ce seuil.]",
-      "#caption[Estimation des seuils ventilatoires selon le consensus multi-m\u00e9thodes.]",
-      txt,
-      fixed = TRUE
-    )
+  no_sv1 <- "Le premier seuil ventilatoire (SV1) ne peut pas \u00eatre d\u00e9tect\u00e9 : le test d\u00e9bute \u00e0 une intensit\u00e9 d\u00e9j\u00e0 sup\u00e9rieure \u00e0 ce seuil."
+  if (has_sv1 || has_sv2) {
+    methods <- escape_typst(describe_threshold_methods(th, "fr"))
+    caption <- if (has_sv1) {
+      sprintf("M\u00e9thode de d\u00e9tection : %s.", methods)
+    } else {
+      sprintf("%s M\u00e9thode de d\u00e9tection du SV2 : %s.", no_sv1, methods)
+    }
+    txt <- sub(sprintf("#caption[%s]", no_sv1), sprintf("#caption[%s]", caption),
+               txt, fixed = TRUE)
   }
 
   tmp <- tempfile("udem_plain_", fileext = ".typ")

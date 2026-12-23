@@ -1,3 +1,39 @@
+# Stage duration used when the file does not show one, in seconds.
+default_stage_duration_s <- 180
+
+# The laboratory defaults. The form starts on them, "Reset" returns to them,
+# and a setting that differs from them is marked in its header.
+settings_defaults <- function() {
+  list(
+    averaging_method = "rolling",
+    averaging_window = 30,
+    protocol = "auto",
+    threshold_methods = c("v_slope", "ve_vo2", "end_tidal"),
+    athlete_sport = "",
+    athlete_level = "recreational",
+    expected_cycling = "acsm",
+    expected_treadmill = "leger",
+    gross_efficiency = default_gross_efficiency_pct,
+    report_sections = c("protocol_details", "stage_table", "athlete_profile",
+                        "population_norms", "estimates_caveats")
+  )
+}
+
+# Report sections the operator can include, with their label keys. Clinical
+# notes are absent: they are printed whenever the operator has typed some.
+# The economy and pre-test sections are absent too: the app has no field that
+# supplies their data, so generate_report() could never print them.
+report_section_keys <- c(
+  thresholds = "section_thresholds_toggle",
+  graphs = "section_graphs_toggle",
+  stage_table = "section_stage_table_toggle",
+  athlete_profile = "report_section_athlete_profile",
+  population_norms = "section_population_norms",
+  longitudinal = "report_section_longitudinal",
+  protocol_details = "section_protocol_toggle",
+  estimates_caveats = "report_section_estimates_caveats"
+)
+
 #' Settings Module UI
 #'
 #' @param id Module namespace ID.
@@ -8,93 +44,98 @@
 #' @keywords internal
 mod_settings_ui <- function(id, language = "en") {
   ns <- shiny::NS(id)
+  defaults <- settings_defaults()
+  label <- function(key) i18n_text(key, language)
 
   # An accordion header carries its own title plus a one-line summary of
   # what is set inside it, so the operator can read the whole
-  # configuration without opening five panels.
-  panel_title <- function(ns, title_id, label) {
+  # configuration without opening the panels.
+  panel_title <- function(key, summary_id) {
     shiny::tagList(
-      shiny::span(id = ns(title_id), label),
-      shiny::span(
-        class = "accordion-hint",
-        shiny::textOutput(ns(paste0(title_id, "_summary")), inline = TRUE)
-      )
+      i18n_text(key, language),
+      shiny::uiOutput(ns(summary_id), inline = TRUE, class = "accordion-hint")
     )
   }
 
-  bslib::card(
-    bslib::card_header(
-      class = "d-flex align-items-center",
-      shiny::span(
-        shiny::icon("sliders"),
-        shiny::span(id = ns("settings_header"), tr("settings_title", language))
-      ),
-      shiny::span(
-        id = ns("settings_scope"),
-        class = "ms-auto small text-muted fw-normal",
-        tr("settings_scope", language)
-      )
-    ),
-    bslib::card_body(
-      bslib::accordion(
-        id = ns("settings_accordion"),
-        open = "averaging",
+  shiny::div(
+    class = "panel",
+    i18n_text("settings_title", language, shiny::h2, class = "panel-title"),
+    i18n_text("settings_intro", language, shiny::p, class = "panel-intro"),
 
-        # Averaging settings
-        bslib::accordion_panel(
-          title = panel_title(ns, "avg_title", tr("averaging_section", language)),
-          value = "averaging",
-          icon = shiny::icon("chart-area"),
+    bslib::accordion(
+      id = ns("settings_accordion"),
+      open = "averaging",
 
+      # Averaging settings
+      bslib::accordion_panel(
+        title = panel_title("averaging_section", "avg_summary"),
+        value = "averaging",
+        shiny::div(
+          class = "field-grid",
           shiny::selectInput(
             ns("avg_method"),
-            label = tr("averaging_method", language),
+            label = label("averaging_method"),
             choices = stats::setNames(
               c("time", "breath", "rolling"),
               c(tr("method_time", language),
                 tr("method_breath", language),
                 tr("method_rolling", language))
             ),
-            selected = "rolling"
+            selected = defaults$averaging_method,
+            width = "100%"
           ),
           shiny::sliderInput(
             ns("avg_window"),
-            label = tr("averaging_window", language),
+            label = label("averaging_window"),
             min = 5,
             max = 60,
-            value = 30,
+            value = defaults$averaging_window,
             step = 5,
-            post = "s"
+            ticks = FALSE,
+            post = " s",
+            width = "100%"
           )
-        ),
+        )
+      ),
 
-        # Protocol settings
-        bslib::accordion_panel(
-          title = panel_title(ns, "protocol_title", tr("protocol_section", language)),
-          value = "protocol",
-          icon = shiny::icon("person-running"),
-
+      # Protocol settings
+      bslib::accordion_panel(
+        title = panel_title("protocol_section", "protocol_summary"),
+        value = "protocol",
+        shiny::div(
+          class = "segmented-control",
           shiny::radioButtons(
             ns("protocol_type"),
-            label = tr("protocol", language),
-            choices = stats::setNames(
-              c("auto", "step", "ramp"),
-              c(tr("protocol_auto", language),
-                tr("protocol_step", language),
-                tr("protocol_ramp", language))
-            ),
-            selected = "auto"
-          ),
+            label = label("protocol"),
+            choiceNames = list(label("protocol_auto"), label("protocol_step"),
+                               label("protocol_ramp")),
+            choiceValues = c("auto", "step", "ramp"),
+            selected = defaults$protocol,
+            inline = TRUE
+          )
+        ),
+        shiny::div(
+          class = "field-grid",
           shiny::selectInput(
             ns("modality"),
-            label = tr("modality_label", language),
+            label = label("modality_label"),
             choices = stats::setNames(
               c("cycling", "treadmill", "other"),
               c(tr("modality_cycling", language),
                 tr("modality_treadmill", language),
                 tr("modality_other", language))
             ),
-            selected = "cycling"
+            selected = "cycling",
+            width = "100%"
+          ),
+          shiny::numericInput(
+            ns("stage_duration"),
+            label = label("stage_duration"),
+            value = default_stage_duration_s,
+            min = 30,
+            max = 600,
+            step = 30,
+            width = "100%"
           ),
           shiny::numericInput(
             ns("starting_intensity"),
@@ -102,7 +143,8 @@ mod_settings_ui <- function(id, language = "en") {
             value = NA,
             min = 0,
             max = 500,
-            step = 5
+            step = 5,
+            width = "100%"
           ),
           shiny::numericInput(
             ns("increment_size"),
@@ -110,131 +152,176 @@ mod_settings_ui <- function(id, language = "en") {
             value = NA,
             min = 0,
             max = 100,
-            step = 5
-          ),
-          shiny::numericInput(
-            ns("stage_duration"),
-            label = tr("stage_duration", language),
-            value = 180,
-            min = 30,
-            max = 600,
-            step = 30
+            step = 5,
+            width = "100%"
           ),
           shiny::conditionalPanel(
-            condition = sprintf("$('#%s').val() == 'cycling'", ns("modality")),
+            condition = "input.modality == 'cycling'",
+            ns = ns,
+            class = "field-wide",
+            shiny::selectInput(
+              ns("expected_cycling"),
+              label = label("expected_vo2_equation"),
+              choices = expected_cycling_choices(language),
+              selected = defaults$expected_cycling,
+              width = "100%"
+            )
+          ),
+          shiny::conditionalPanel(
+            condition = "input.modality == 'treadmill'",
+            ns = ns,
+            class = "field-wide",
+            shiny::selectInput(
+              ns("expected_treadmill"),
+              label = label("expected_vo2_equation"),
+              choices = expected_treadmill_choices(language),
+              selected = defaults$expected_treadmill,
+              width = "100%"
+            )
+          ),
+          shiny::conditionalPanel(
+            condition = "input.modality == 'cycling' && input.expected_cycling == 'ge_custom'",
             ns = ns,
             shiny::numericInput(
               ns("gross_efficiency"),
-              label = tr("gross_efficiency_setting", language),
-              value = default_gross_efficiency_pct,
+              label = label("gross_efficiency_setting"),
+              value = defaults$gross_efficiency,
               min = 10,
               max = 35,
-              step = 1
+              step = 1,
+              width = "100%"
             )
-          )
-        ),
-
-        # Threshold detection settings
-        bslib::accordion_panel(
-          title = panel_title(ns, "threshold_title", tr("threshold_section", language)),
-          value = "thresholds",
-          icon = shiny::icon("crosshairs"),
-
-          shiny::checkboxGroupInput(
-            ns("threshold_methods"),
-            label = tr("threshold_methods", language),
-            choices = c(
-              "V-slope" = "v_slope",
-              "VE/VO2" = "ve_vo2",
-              "PetO2 / PetCO2" = "end_tidal",
-              "VE/VCO2" = "ve_vco2"
-            ),
-            selected = c("v_slope", "ve_vo2", "end_tidal")
-          )
-        ),
-
-        # Athlete comparison settings
-        bslib::accordion_panel(
-          title = panel_title(ns, "athlete_title", tr("athlete_comparison", language)),
-          value = "athlete",
-          icon = shiny::icon("medal"),
-
-          shiny::selectInput(
-            ns("athlete_sport"),
-            label = tr("athlete_sport", language),
-            choices = stats::setNames(
-              c("", "cycling", "running", "triathlon", "general"),
-              c("--", tr("cycling", language), tr("running", language),
-                tr("triathlon", language), tr("general", language))
-            ),
-            selected = ""
-          ),
-          shiny::conditionalPanel(
-            condition = "input.athlete_sport != ''",
-            ns = ns,
-            shiny::selectInput(
-              ns("athlete_level"),
-              label = tr("athlete_level", language),
-              choices = stats::setNames(
-                c("recreational", "competitive", "elite", "sedentary"),
-                c(tr("recreational", language), tr("competitive", language),
-                  tr("elite", language), tr("sedentary", language))
-              ),
-              selected = "recreational"
-            )
-          )
-        ),
-
-        # Report sections toggle
-        bslib::accordion_panel(
-          title = panel_title(ns, "report_sections_title", tr("report_sections_label", language)),
-          value = "report_sections",
-          icon = shiny::icon("list-check"),
-
-          shiny::checkboxGroupInput(
-            ns("report_sections"),
-            label = NULL,
-            choices = stats::setNames(
-              c("pretest", "protocol_details", "stage_table", "economy", "thresholds", "graphs", "clinical_notes",
-                "athlete_profile", "population_norms", "longitudinal", "estimates_caveats"),
-              c(tr("section_pretest_toggle", language),
-                tr("section_protocol_toggle", language),
-                tr("section_stage_table_toggle", language),
-                tr("section_economy_toggle", language),
-                tr("section_thresholds_toggle", language),
-                tr("section_graphs_toggle", language),
-                tr("section_clinical_notes_toggle", language),
-                tr("report_section_athlete_profile", language),
-                tr("section_population_norms", language),
-                tr("report_section_longitudinal", language),
-                tr("report_section_estimates_caveats", language))
-            ),
-            selected = c("protocol_details", "stage_table", "athlete_profile",
-                         "population_norms", "estimates_caveats")
           )
         )
       ),
-      shiny::div(
-        class = "settings-footer",
-        shiny::span(
-          id = ns("settings_footer_hint"),
-          class = "small text-muted flex-grow-1",
-          tr("settings_changed_hint", language)
-        ),
-        shiny::actionButton(
-          ns("reset_settings"),
-          label = tr("reset", language),
-          class = "btn-outline-secondary btn-sm"
-        ),
-        shiny::actionButton(
-          ns("go_results"),
-          label = tr("analyze", language),
-          icon = shiny::icon("arrow-right"),
-          class = "btn-primary btn-sm"
+
+      # Threshold detection settings
+      bslib::accordion_panel(
+        title = panel_title("threshold_section", "threshold_summary"),
+        value = "thresholds",
+        shiny::checkboxGroupInput(
+          ns("threshold_methods"),
+          label = label("threshold_methods"),
+          choices = c(
+            "V-slope" = "v_slope",
+            "VE/VO\u2082" = "ve_vo2",
+            "PetO\u2082 / PetCO\u2082" = "end_tidal",
+            "VE/VCO\u2082" = "ve_vco2"
+          ),
+          selected = defaults$threshold_methods
         )
+      ),
+
+      # Athlete comparison settings
+      bslib::accordion_panel(
+        title = panel_title("athlete_comparison", "athlete_summary"),
+        value = "athlete",
+        shiny::div(
+          class = "field-grid",
+          shiny::selectInput(
+            ns("athlete_sport"),
+            label = label("athlete_sport"),
+            choices = athlete_sport_choices(language),
+            selected = defaults$athlete_sport,
+            width = "100%"
+          ),
+          shiny::selectInput(
+            ns("athlete_level"),
+            label = label("athlete_level"),
+            choices = stats::setNames(
+              c("recreational", "competitive", "elite", "sedentary"),
+              c(tr("recreational", language), tr("competitive", language),
+                tr("elite", language), tr("sedentary", language))
+            ),
+            selected = defaults$athlete_level,
+            width = "100%"
+          )
+        )
+      )
+    ),
+    shiny::div(
+      class = "panel-actions",
+      goto_button("results", i18n_text("see_results", language),
+                  class = "btn btn-primary"),
+      shiny::actionButton(
+        ns("reset_settings"),
+        label = label("reset_defaults"),
+        class = "btn-outline-secondary"
       )
     )
   )
+}
+
+#' Report Sections Checklist
+#'
+#' Belongs to the settings module, which stores the choice, but is displayed
+#' on the Report tab, where the operator decides what to print.
+#'
+#' @param id Namespace id of the settings module.
+#' @param language Language code.
+#' @return A Shiny tag.
+#' @keywords internal
+mod_settings_sections_ui <- function(id, language = "en") {
+  ns <- shiny::NS(id)
+  shiny::checkboxGroupInput(
+    ns("report_sections"),
+    label = i18n_text("report_sections_label", language),
+    choiceNames = unname(lapply(report_section_keys, i18n_text, language = language)),
+    choiceValues = names(report_section_keys),
+    selected = settings_defaults()$report_sections,
+    width = "100%"
+  )
+}
+
+# The empty choice is the stratum the analysis falls back on, not the absence
+# of a comparison.
+athlete_sport_choices <- function(language) {
+  stats::setNames(
+    c("", "cycling", "running", "triathlon", "general"),
+    c(tr("athlete_none", language), tr("cycling", language), tr("running", language),
+      tr("triathlon", language), tr("general", language))
+  )
+}
+
+# The gross efficiency of each population is part of the choice, so the value in
+# use is visible without another field.
+expected_cycling_choices <- function(language) {
+  levels <- c("sedentary", "recreational", "competitive", "elite")
+  efficiency <- vapply(levels, expected_gross_efficiency, numeric(1))
+  stats::setNames(
+    c("acsm", paste0("ge_", levels), "ge_custom"),
+    c("ACSM",
+      sprintf(tr("expected_choice_ge", language),
+              tolower(vapply(levels, tr, character(1), language = language)),
+              vapply(efficiency, fmt_pct, character(1), language = language)),
+      tr("expected_choice_ge_custom", language))
+  )
+}
+
+expected_treadmill_choices <- function(language) {
+  stats::setNames(
+    c("leger", "leger_simplified", "acsm"),
+    c(tr("expected_choice_leger", language),
+      tr("expected_choice_leger_simplified", language),
+      "ACSM")
+  )
+}
+
+# The equation and gross efficiency (%) that the two dropdowns select.
+expected_vo2_setting <- function(modality, cycling, treadmill, custom_efficiency) {
+  efficiency <- default_gross_efficiency_pct
+  equation <- switch(modality, cycling = cycling, treadmill = treadmill)
+  if (identical(modality, "cycling") && startsWith(cycling, "ge_")) {
+    equation <- "gross_efficiency"
+    efficiency <- if (cycling != "ge_custom") {
+      expected_gross_efficiency(sub("^ge_", "", cycling))
+    } else if (is_valid_gross_efficiency(custom_efficiency)) {
+      custom_efficiency
+    } else {
+      default_gross_efficiency_pct
+    }
+  }
+  list(equation = equation, efficiency = efficiency)
 }
 
 #' Settings Module Server
@@ -251,6 +338,23 @@ mod_settings_ui <- function(id, language = "en") {
 mod_settings_server <- function(id, language, cpet_data = shiny::reactive(NULL),
                                 session_restore = shiny::reactive(NULL)) {
   shiny::moduleServer(id, function(input, output, session) {
+    defaults <- settings_defaults()
+
+    # Protocol values the form starts on for the open test.
+    protocol_start <- shiny::reactiveVal(list(
+      starting_intensity = NA, increment_size = NA,
+      stage_duration = default_stage_duration_s
+    ))
+    # The numbers are in the unit of the detected modality, so both are
+    # restored together.
+    detected_modality <- shiny::reactiveVal("cycling")
+    fill_protocol <- function() {
+      shiny::updateSelectInput(session, "modality", selected = detected_modality())
+      start <- protocol_start()
+      for (field in names(start)) {
+        shiny::updateNumericInput(session, field, value = start[[field]])
+      }
+    }
 
     # Auto-detect protocol when data changes
     shiny::observeEvent(cpet_data(), {
@@ -263,45 +367,21 @@ mod_settings_server <- function(id, language, cpet_data = shiny::reactive(NULL),
       )
       if (is.null(config)) return()
 
-      lang <- language()
+      detected_modality(config@modality)
 
-      shiny::updateSelectInput(session, "modality",
-        selected = config@modality
-      )
-
-      # Update labels based on detected modality
-      intensity_label <- modality_label(config@modality, "start", lang)
-      increment_label <- modality_label(config@modality, "increment", lang)
-      shiny::updateNumericInput(session, "starting_intensity", label = intensity_label)
-      shiny::updateNumericInput(session, "increment_size", label = increment_label)
-
-      if (!is.null(config@starting_intensity)) {
-        shiny::updateNumericInput(session, "starting_intensity",
-          value = config@starting_intensity
-        )
-      }
-
-      if (!is.null(config@increment_size)) {
-        shiny::updateNumericInput(session, "increment_size",
-          value = config@increment_size
-        )
-      }
-
-      if (!is.null(config@stage_duration_s)) {
-        shiny::updateNumericInput(session, "stage_duration",
-          value = config@stage_duration_s
-        )
-      }
-
-      shiny::showNotification(
-        tr("protocol_detected", lang),
-        type = "message",
-        duration = 3
-      )
+      # A field that was not detected returns to its default, so nothing
+      # stays from the previous test.
+      detected <- function(x, default) if (has_value(x)) x else default
+      protocol_start(list(
+        starting_intensity = detected(config@starting_intensity, NA),
+        increment_size = detected(config@increment_size, NA),
+        stage_duration = detected(config@stage_duration_s, default_stage_duration_s)
+      ))
+      fill_protocol()
     })
 
-    # Update intensity/increment labels when modality changes
-    shiny::observeEvent(input$modality, {
+    # These two labels depend on the modality as well as on the language.
+    shiny::observeEvent(list(input$modality, language()), {
       lang <- language()
       mod <- input$modality %||% "cycling"
       shiny::updateNumericInput(session, "starting_intensity",
@@ -314,12 +394,22 @@ mod_settings_server <- function(id, language, cpet_data = shiny::reactive(NULL),
 
     # Reactive settings list
     settings <- shiny::reactive({
+      expected <- expected_vo2_setting(
+        input$modality %||% "cycling",
+        input$expected_cycling %||% defaults$expected_cycling,
+        input$expected_treadmill %||% defaults$expected_treadmill,
+        input$gross_efficiency
+      )
       list(
         averaging_method = input$avg_method %||% "rolling",
         averaging_window = input$avg_window %||% 30,
         threshold_methods = input$threshold_methods %||% c("v_slope"),
         protocol = input$protocol_type %||% "auto",
-        stage_duration = input$stage_duration %||% 180,
+        stage_duration = if (has_value(input$stage_duration)) {
+          input$stage_duration
+        } else {
+          default_stage_duration_s
+        },
         modality = input$modality %||% "cycling",
         starting_intensity = input$starting_intensity,
         increment_size = input$increment_size,
@@ -329,15 +419,26 @@ mod_settings_server <- function(id, language, cpet_data = shiny::reactive(NULL),
           input$athlete_sport
         },
         athlete_level = input$athlete_level %||% "recreational",
-        report_sections = input$report_sections %||% c("protocol_details", "stage_table",
-                                                        "athlete_profile", "population_norms",
-                                                        "estimates_caveats"),
-        gross_efficiency = input$gross_efficiency %||% default_gross_efficiency_pct
+        # An empty checklist is NULL here, and NULL means "every section" to
+        # generate_report(), so it is passed on as an empty vector.
+        report_sections = input$report_sections %||% character(),
+        expected_equation = expected$equation,
+        gross_efficiency = expected$efficiency
       )
     })
 
-    # One-line summaries on the accordion headers.
-    output$avg_title_summary <- shiny::renderText({
+    # One-line summaries on the accordion headers. A value that differs from
+    # the laboratory defaults is marked.
+    setting_summary <- function(text, changed) {
+      shiny::tagList(
+        shiny::span(text),
+        if (isTRUE(changed)) {
+          shiny::span(class = "setting-changed", tr("setting_changed", language()))
+        }
+      )
+    }
+
+    output$avg_summary <- shiny::renderUI({
       s <- settings()
       lang <- language()
       method_label <- switch(s$averaging_method,
@@ -345,10 +446,14 @@ mod_settings_server <- function(id, language, cpet_data = shiny::reactive(NULL),
         breath = tr("method_breath", lang),
         tr("method_rolling", lang)
       )
-      paste(method_label, paste0(s$averaging_window, " s"), sep = " \u00b7 ")
+      setting_summary(
+        paste0(method_label, ", ", s$averaging_window, " s"),
+        !identical(s$averaging_method, defaults$averaging_method) ||
+          s$averaging_window != defaults$averaging_window
+      )
     })
 
-    output$protocol_title_summary <- shiny::renderText({
+    output$protocol_summary <- shiny::renderUI({
       s <- settings()
       lang <- language()
       protocol_label <- switch(s$protocol,
@@ -356,103 +461,74 @@ mod_settings_server <- function(id, language, cpet_data = shiny::reactive(NULL),
         ramp = tr("protocol_ramp", lang),
         tr("protocol_auto", lang)
       )
-      modality_label <- switch(s$modality,
+      modality_text <- switch(s$modality,
         treadmill = tr("modality_treadmill", lang),
         other = tr("modality_other", lang),
         tr("modality_cycling", lang)
       )
-      paste(protocol_label, modality_label, sep = " \u00b7 ")
+      default_equation <- switch(s$modality,
+        cycling = defaults$expected_cycling,
+        treadmill = defaults$expected_treadmill
+      )
+      setting_summary(
+        paste(protocol_label, tolower(modality_text), sep = ", "),
+        !identical(s$protocol, defaults$protocol) ||
+          !identical(s$expected_equation, default_equation)
+      )
     })
 
-    output$threshold_title_summary <- shiny::renderText({
-      n <- length(settings()$threshold_methods)
-      sprintf(tr("threshold_method_count", language()), n)
+    output$threshold_summary <- shiny::renderUI({
+      methods <- settings()$threshold_methods
+      lang <- language()
+      n <- length(methods)
+      setting_summary(
+        if (n == 1L) tr("threshold_method_one", lang) else {
+          sprintf(tr("threshold_method_count", lang), n)
+        },
+        !setequal(methods, defaults$threshold_methods)
+      )
     })
 
-    output$athlete_title_summary <- shiny::renderText({
+    output$athlete_summary <- shiny::renderUI({
       s <- settings()
       lang <- language()
-      if (is.null(s$athlete_sport)) return(tr("athlete_none", lang))
-      sport_label <- switch(s$athlete_sport,
-        running = tr("running", lang),
-        triathlon = tr("triathlon", lang),
-        general = tr("general", lang),
-        tr("cycling", lang)
-      )
-      level_label <- switch(s$athlete_level,
-        competitive = tr("competitive", lang),
-        elite = tr("elite", lang),
-        sedentary = tr("sedentary", lang),
-        tr("recreational", lang)
-      )
-      paste(sport_label, level_label, sep = " \u00b7 ")
-    })
-
-    output$report_sections_title_summary <- shiny::renderText({
-      sprintf(
-        tr("report_section_count", language()),
-        length(settings()$report_sections),
-        11L
+      sport_label <- if (is.null(s$athlete_sport)) {
+        tr("athlete_none", lang)
+      } else {
+        tr(s$athlete_sport, lang)
+      }
+      setting_summary(
+        paste(sport_label, tolower(tr(s$athlete_level, lang)), sep = ", "),
+        !is.null(s$athlete_sport) ||
+          !identical(s$athlete_level, defaults$athlete_level)
       )
     })
 
-    # Put the laboratory defaults back.
+    # Put the laboratory defaults back. The report sections are left alone:
+    # they are chosen on another tab.
     shiny::observeEvent(input$reset_settings, {
-      shiny::updateSelectInput(session, "avg_method", selected = "rolling")
-      shiny::updateSliderInput(session, "avg_window", value = 30)
+      shiny::updateSelectInput(session, "avg_method", selected = defaults$averaging_method)
+      shiny::updateSliderInput(session, "avg_window", value = defaults$averaging_window)
       shiny::updateCheckboxGroupInput(session, "threshold_methods",
-                                      selected = c("v_slope", "ve_vo2"))
-      shiny::updateRadioButtons(session, "protocol_type", selected = "auto")
-      shiny::updateSelectInput(session, "athlete_sport", selected = "")
-      shiny::updateSelectInput(session, "athlete_level", selected = "recreational")
-      shiny::updateNumericInput(session, "gross_efficiency",
-                                value = default_gross_efficiency_pct)
-      shiny::updateCheckboxGroupInput(
-        session, "report_sections",
-        selected = c("protocol_details", "stage_table", "athlete_profile",
-                     "population_norms", "estimates_caveats")
-      )
+                                      selected = defaults$threshold_methods)
+      shiny::updateRadioButtons(session, "protocol_type", selected = defaults$protocol)
+      shiny::updateSelectInput(session, "athlete_sport", selected = defaults$athlete_sport)
+      shiny::updateSelectInput(session, "athlete_level", selected = defaults$athlete_level)
+      shiny::updateSelectInput(session, "expected_cycling",
+                               selected = defaults$expected_cycling)
+      shiny::updateSelectInput(session, "expected_treadmill",
+                               selected = defaults$expected_treadmill)
+      shiny::updateNumericInput(session, "gross_efficiency", value = defaults$gross_efficiency)
+      fill_protocol()
     })
 
-    # Track non-default settings and show badge indicators
-    shiny::observeEvent(settings(), {
-      s <- settings()
-      defaults <- list(
-        averaging_method = "rolling", averaging_window = 30,
-        protocol = "auto", athlete_sport = NULL
-      )
-      changed <- c(
-        averaging = !identical(s$averaging_method, defaults$averaging_method) ||
-          !identical(s$averaging_window, defaults$averaging_window),
-        protocol = !identical(s$protocol, defaults$protocol),
-        athlete = !is.null(s$athlete_sport)
-      )
-      session$sendCustomMessage("update_settings_badges", as.list(changed))
-    })
-
-    # Update input labels on language change
+    # Dropdown choices for the new language. Passing `choices` without
+    # `selected` makes Shiny fall back to the first choice, so re-labelling a
+    # dropdown would silently discard what the user had picked.
     shiny::observeEvent(language(), {
       lang <- language()
-      ns <- session$ns
 
-      # Update card header and accordion panel titles via JS
-      session$sendCustomMessage("update_text", as.list(stats::setNames(
-        c(tr("settings_title", lang), tr("averaging_section", lang), tr("threshold_section", lang),
-          tr("protocol_section", lang), tr("athlete_comparison", lang), tr("report_sections_label", lang),
-          tr("settings_scope", lang), tr("settings_changed_hint", lang)),
-        c(ns("settings_header"), ns("avg_title"), ns("threshold_title"),
-          ns("protocol_title"), ns("athlete_title"), ns("report_sections_title"),
-          ns("settings_scope"), ns("settings_footer_hint"))
-      )))
-      shiny::updateActionButton(session, "reset_settings", label = tr("reset", lang))
-      shiny::updateActionButton(session, "go_results", label = tr("analyze", lang))
-
-      # Averaging method dropdown
-      # Passing `choices` without `selected` makes Shiny fall back to the
-      # first choice, so re-labelling a dropdown for a new language would
-      # silently discard what the user had picked.
       shiny::updateSelectInput(session, "avg_method",
-        label = tr("averaging_method", lang),
         choices = stats::setNames(
           c("time", "breath", "rolling"),
           c(tr("method_time", lang), tr("method_breath", lang),
@@ -461,31 +537,7 @@ mod_settings_server <- function(id, language, cpet_data = shiny::reactive(NULL),
         selected = input$avg_method
       )
 
-      # Averaging window slider
-      shiny::updateSliderInput(session, "avg_window",
-        label = tr("averaging_window", lang)
-      )
-
-      # Threshold methods checkbox group
-      shiny::updateCheckboxGroupInput(session, "threshold_methods",
-        label = tr("threshold_methods", lang)
-      )
-
-      # Protocol radio buttons
-      shiny::updateRadioButtons(session, "protocol_type",
-        label = tr("protocol", lang),
-        choices = stats::setNames(
-          c("auto", "step", "ramp"),
-          c(tr("protocol_auto", lang),
-            tr("protocol_step", lang),
-            tr("protocol_ramp", lang))
-        ),
-        selected = input$protocol_type %||% "auto"
-      )
-
-      # Modality dropdown
       shiny::updateSelectInput(session, "modality",
-        label = tr("modality_label", lang),
         choices = stats::setNames(
           c("cycling", "treadmill", "other"),
           c(tr("modality_cycling", lang), tr("modality_treadmill", lang),
@@ -494,39 +546,24 @@ mod_settings_server <- function(id, language, cpet_data = shiny::reactive(NULL),
         selected = input$modality
       )
 
-      # Numeric input labels (modality-aware)
-      mod <- input$modality %||% "cycling"
-      shiny::updateNumericInput(session, "starting_intensity",
-        label = modality_label(mod, "start", lang)
+      shiny::updateSelectInput(session, "expected_cycling",
+        choices = expected_cycling_choices(lang),
+        selected = input$expected_cycling
       )
-      shiny::updateNumericInput(session, "increment_size",
-        label = modality_label(mod, "increment", lang)
-      )
-      shiny::updateNumericInput(session, "stage_duration",
-        label = tr("stage_duration", lang)
+      shiny::updateSelectInput(session, "expected_treadmill",
+        choices = expected_treadmill_choices(lang),
+        selected = input$expected_treadmill
       )
 
-      # Gross efficiency label
-      shiny::updateNumericInput(session, "gross_efficiency",
-        label = tr("gross_efficiency_setting", lang)
-      )
-
-      # Athlete sport dropdown
       shiny::updateSelectInput(session, "athlete_sport",
-        label = tr("athlete_sport", lang),
-        choices = stats::setNames(
-          c("", "cycling", "running", "triathlon", "general"),
-          c("--", tr("cycling", lang), tr("running", lang),
-            tr("triathlon", lang), tr("general", lang))
-        ),
+        choices = athlete_sport_choices(lang),
         selected = input$athlete_sport
       )
 
-      # Athlete level dropdown. The order has to match the one declared in the
-      # UI: it used to start with "elite" here, so the reset above landed on
-      # elite and every participant was silently compared against elite norms.
+      # The order has to match the one declared in the UI: it used to start
+      # with "elite" here, so the reset above landed on elite and every
+      # participant was silently compared against elite norms.
       shiny::updateSelectInput(session, "athlete_level",
-        label = tr("athlete_level", lang),
         choices = stats::setNames(
           c("recreational", "competitive", "elite", "sedentary"),
           c(tr("recreational", lang), tr("competitive", lang),
@@ -534,27 +571,7 @@ mod_settings_server <- function(id, language, cpet_data = shiny::reactive(NULL),
         ),
         selected = input$athlete_level
       )
-
-      # Report sections checkboxes
-      shiny::updateCheckboxGroupInput(session, "report_sections",
-        choices = stats::setNames(
-          c("pretest", "protocol_details", "stage_table", "economy", "thresholds", "graphs", "clinical_notes",
-            "athlete_profile", "population_norms", "longitudinal", "estimates_caveats"),
-          c(tr("section_pretest_toggle", lang),
-            tr("section_protocol_toggle", lang),
-            tr("section_stage_table_toggle", lang),
-            tr("section_economy_toggle", lang),
-            tr("section_thresholds_toggle", lang),
-            tr("section_graphs_toggle", lang),
-            tr("section_clinical_notes_toggle", lang),
-            tr("report_section_athlete_profile", lang),
-            tr("section_population_norms", lang),
-            tr("report_section_longitudinal", lang),
-            tr("report_section_estimates_caveats", lang))
-        ),
-        selected = input$report_sections
-      )
-    })
+    }, ignoreInit = TRUE)
 
     # Optional restore of settings from a saved session (UI currently hidden).
     shiny::observeEvent(session_restore(), {
@@ -589,8 +606,7 @@ mod_settings_server <- function(id, language, cpet_data = shiny::reactive(NULL),
 
     # Return settings
     list(
-      settings = settings,
-      go_results = shiny::reactive(input$go_results)
+      settings = settings
     )
   })
 }

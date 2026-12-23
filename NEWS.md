@@ -1,5 +1,101 @@
 # cardiometR (development version)
 
+## Expected VO2
+
+* The equation of the expected VO2 is now a setting, in Configure, Protocol. For
+  cycling: ACSM (default), or the gross efficiency expected for a population
+  (sedentary 18%, recreational 20%, competitive 21%, elite 23%, or another
+  value). For a treadmill: Léger and Mercier, 2.209 + 3.163 × speed (default);
+  its simplified form, 3.5 × speed; or ACSM.
+* The stage table on the Quality tab, the expected line of the plots and the PDF
+  figures use the same equation. The table and the PDF state it.
+* The stage table no longer uses 250 + 10 × power. This equation ignored body
+  mass.
+* The stage table uses the measured power of each stage. Before, powers were
+  rounded to a multiple of the increment, for example 265 W to 275 W.
+* Treadmill tests have a stage table, and the nine-panel figure shows their VO2
+  against speed.
+* The VO2/W slope is compared with the ACSM slope, 10.8 mL/min/W, instead of 10.
+  The accepted range becomes 9.2 to 12.4 mL/min/W, so the protocol score of a
+  test near the old limits can change.
+* `analyze_cpet()` reads the modality from the recorded signals when none is
+  given. Before, it recorded treadmill tests as cycling.
+* `calculate_expected_vo2_cycling()` and `calculate_expected_vo2_treadmill()`
+  gain `equation`. `plot_cpet_panel()`, `plot_power()`,
+  `assess_protocol_quality()` and `assess_quality()` gain `expected_equation`.
+  `ReportConfig()` gains `expected_vo2_equation` and `expected_efficiency`.
+  `expected_gross_efficiency()` is new and lists the sources of its values.
+
+## Shiny app: new interface
+
+* The Results tab opens on the peak values and a threshold scale, which places
+  VT1 and VT2 between 0 and the peak VO2. The other results are divided into
+  four views: overview, thresholds, comparison and stages.
+* A header on every tab after Upload shows the participant, the test date, the
+  effort level and the data quality score.
+* The Upload tab starts on one large drop area and an example test. A file that
+  cannot be read leaves a message on the page, with what to check.
+* Tabs that need a test show a prompt to open one instead of empty cards.
+* The section checklist is on the Report tab, beside the preview. The preview
+  shows figures and thresholds only when the PDF will contain them, and lists
+  the sections that the PDF leaves out.
+* All interface text follows the language toggle, including quality
+  recommendations (`assess_quality()` and `assess_data_quality()` gain a
+  `language` argument, `"en"` by default).
+* Text and status colours reach a contrast ratio of at least 4.5:1, statuses
+  have a different icon as well as a different colour, and the layout adapts to
+  a phone.
+
+### Fixed in the app
+
+* "Keep" on a detection method now changes the threshold that the method
+  detected. Before, a method that detected only one threshold had no effect.
+* The percentages of the peak VO2 at the thresholds use the same peak value
+  everywhere. Two tables could differ by one point.
+* A changed setting is marked, and "Reset" restores the initial values,
+  including the modality and the protocol read from the file.
+* The stage tables list every stage. They stopped at ten.
+* A file dropped anywhere on the outlined area is read.
+* The logo choices "Centre ÉPIC" and "None" are removed: the PDF ignored them.
+* A saved test is no longer compared with itself. The saved summary now includes
+  the test date, and only earlier tests are used.
+* The report prints the longitudinal section when it is selected and an earlier
+  test is saved. Before, the figure was never printed.
+* The clinical notes checkbox is removed: notes were printed whether or not it
+  was selected. The economy and pre-test checkboxes are removed too: the app has
+  no field for their data, so those sections were never printed.
+* A manual threshold correction is kept when a setting without effect on the
+  detection changes, such as a report section or the language. When another
+  averaging window or detection method removes it, a message says so.
+* The heart rate and power of a corrected threshold come from exercise breaths
+  only. They could come from recovery, at 0 W.
+* The clinical notes and the maximal voluntary ventilation are cleared when
+  another test is opened.
+* The predicted maximal heart rate on the Quality tab uses the corrected age.
+* The gas exchange plot is drawn. It was always empty.
+* Treadmill tests and tests without power no longer show an error in the
+  estimates, and keep the z-score of the peak VO2.
+* The threshold sliders have a name and a value for screen readers. The arrow
+  keys move them by one step, and the Tab key no longer changes their value.
+
+* The laboratory logo is centred and fills its white square. The empty margins
+  of the file are removed, so the logo is also larger in the PDF header.
+* The smoothed plots no longer print "`geom_smooth()` using formula" in the
+  console.
+
+### Fixed in the PDF report
+
+* The report names the method of each threshold when the two differ, so a
+  corrected VT2 is identified as such.
+* The threshold section is printed when only VT2 was detected.
+* `generate_report()` gains `rpe` and `lactate`. The app passes the values
+  entered on the Quality tab, so the PDF and the app give the same verdict on
+  the effort.
+* The PDF states a likely maximal effort. It printed "not confirmed" when the
+  Quality tab showed "Likely Maximal".
+* `assess_quality()` gains `criteria_data`, the data used for the effort
+  criteria. The app passes the averaged data, as in the report.
+
 ## Bug fixes
 
 * `compute_map_kuipers()` no longer treats a partial last stage as complete.

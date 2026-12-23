@@ -745,7 +745,8 @@ format_citation <- function(citation, language = "en", style = "short") {
 z_score <- function(value, stratum,
                     metric = c("vo2max", "map_per_kg", "efficiency")) {
   metric <- match.arg(metric)
-  if (is.null(stratum) || !is.list(stratum) || !is.finite(value)) {
+  if (is.null(stratum) || !is.list(stratum) ||
+      length(value) != 1L || !is.finite(value)) {
     return(list(z = NA_real_, percentile = NA_real_, sd_source = NA_character_))
   }
 

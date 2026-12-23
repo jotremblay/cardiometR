@@ -4,7 +4,15 @@
 \alias{mod_report_server}
 \title{Report Module Server}
 \usage{
-mod_report_server(id, language, analysis, settings = shiny::reactive(list()))
+mod_report_server(
+  id,
+  language,
+  analysis,
+  settings = shiny::reactive(list()),
+  rpe = shiny::reactive(NULL),
+  lactate = shiny::reactive(NULL),
+  test = shiny::reactive(NULL)
+)
 }
 \arguments{
 \item{id}{Module namespace ID.}
@@ -12,6 +20,13 @@ mod_report_server(id, language, analysis, settings = shiny::reactive(list()))
 \item{language}{Reactive language value.}
 
 \item{analysis}{Reactive CpetAnalysis object from results module.}
+
+\item{settings}{Reactive settings list from the settings module.}
+
+\item{rpe, lactate}{Reactives with the effort rating and the blood lactate
+entered on the Quality tab, or \code{NULL}.}
+
+\item{test}{Reactive that changes when another test is opened.}
 }
 \description{
 Report Module Server

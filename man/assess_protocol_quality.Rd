@@ -13,7 +13,13 @@ assess_protocol_quality(x, ...)
 \item{...}{Additional arguments passed to methods, including:
 \describe{
 \item{modality}{Exercise modality: "cycling", "treadmill", or "auto" (default)}
-\item{expected_slope}{Expected VO2/W slope (NULL = use default for modality)}
+\item{expected_slope}{Expected VO2/W slope in mL/min/W (NULL = the ACSM
+slope, 10.8, for cycling; none for a treadmill)}
+\item{expected_equation}{Equation of the expected VO2 per stage. Cycling:
+\code{"acsm"} (default) or \code{"gross_efficiency"}. Treadmill: \code{"leger"}
+(default), \code{"leger_simplified"} or \code{"acsm"}.}
+\item{expected_efficiency}{Gross efficiency as a fraction (default 0.20),
+used by \code{"gross_efficiency"}}
 }}
 }
 \value{
@@ -24,9 +30,10 @@ Evaluate the quality of the exercise protocol based on the VO2/workload
 relationship and test parameters.
 }
 \details{
-For cycling, the expected VO2/workload slope is approximately 10 mL/min/W
-(range 9-11 mL/min/W is acceptable). This reflects the oxygen cost of
-external work on a cycle ergometer.
+For cycling, the measured VO2/workload slope is compared with the slope of the
+ACSM equation, 10.8 mL/min/W. A difference of up to 15\% is acceptable. The
+choice of \code{expected_equation} changes the expected VO2 of each stage, but not
+this comparison or the score.
 
 Quality indicators:
 \itemize{

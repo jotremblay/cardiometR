@@ -10,7 +10,8 @@ mod_thresholds_server(
   averaged_data,
   settings,
   override,
-  dark_mode = shiny::reactive(FALSE)
+  dark_mode = shiny::reactive(FALSE),
+  test = shiny::reactive(NULL)
 )
 }
 \arguments{
@@ -23,7 +24,13 @@ mod_thresholds_server(
 \item{settings}{Reactive settings list from the settings module.}
 
 \item{override}{A \code{reactiveVal} the module writes the manual correction
-into. \code{NULL} means the automatic detection stands.}
+into. \code{NULL} means the automatic detection stands. Otherwise a list with
+\code{vt1_vo2}, \code{vt2_vo2}, the origin of each (\code{vt1_source}, \code{vt2_source}:
+\code{"auto"}, \code{"manual"} or a method key) and an overall \code{source}.}
+
+\item{dark_mode}{Reactive flag, \code{TRUE} when plots are drawn on a dark surface.}
+
+\item{test}{Reactive that changes when another test is opened.}
 }
 \description{
 Threshold Review Module Server

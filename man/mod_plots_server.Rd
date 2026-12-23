@@ -9,7 +9,8 @@ mod_plots_server(
   language,
   analysis,
   settings = NULL,
-  dark_mode = shiny::reactive(FALSE)
+  dark_mode = shiny::reactive(FALSE),
+  test = shiny::reactive(NULL)
 )
 }
 \arguments{
@@ -20,6 +21,10 @@ mod_plots_server(
 \item{analysis}{Reactive CpetAnalysis object from results module.}
 
 \item{settings}{Reactive settings list from settings module (optional).}
+
+\item{dark_mode}{Reactive flag, \code{TRUE} when plots are drawn on a dark surface.}
+
+\item{test}{Reactive that changes when another test is opened.}
 }
 \description{
 Plots Module Server

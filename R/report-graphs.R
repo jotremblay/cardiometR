@@ -10,11 +10,15 @@
 #' @param athlete_sport Sport for normative comparison (optional)
 #' @param athlete_level Competitive level
 #' @param prediction_source Prediction equation source: "jones" or "prefaut"
+#' @param expected_equation,expected_efficiency Expected VO2 line; see
+#'   [plot_cpet_panel()]
 #' @return List with graph file paths
 #' @keywords internal
 generate_report_graphs <- function(analysis, language = "en",
                                    athlete_sport = NULL, athlete_level = "recreational",
-                                   prediction_source = "jones") {
+                                   prediction_source = "jones",
+                                   expected_equation = NULL,
+                                   expected_efficiency = 0.20) {
   if (!requireNamespace("patchwork", quietly = TRUE)) {
     cli::cli_abort(c(
       "The {.pkg patchwork} package is required to generate the 9-panel report plot",
@@ -26,7 +30,10 @@ generate_report_graphs <- function(analysis, language = "en",
     analysis,
     language,
     athlete_sport,
-    athlete_level
+    athlete_level,
+    prediction_source,
+    expected_equation,
+    expected_efficiency
   )
 
   cached <- !is.null(report_graph_cache$key) &&
@@ -34,7 +41,13 @@ generate_report_graphs <- function(analysis, language = "en",
     is.list(report_graph_cache$plots)
 
   if (!cached) {
-    p_panel <- plot_cpet_panel(analysis, language = language)
+    p_panel <- plot_cpet_panel(
+      analysis,
+      language = language,
+      modality = analysis_modality(analysis),
+      expected_equation = expected_equation,
+      expected_efficiency = expected_efficiency
+    )
     p_vslope <- plot_v_slope(analysis, language = language)
     p_predicted <- plot_predicted_comparison(
       analysis,
@@ -91,16 +104,27 @@ generate_report_graphs <- function(analysis, language = "en",
                           "zscore_strip", w = 6.8, h = 2.6)
   if (!is.null(zstrip_file)) out$graph_zstrip <- zstrip_file
 
-  pid <- tryCatch(analysis@data@participant@id, error = function(e) "")
-  prior <- tryCatch(longitudinal_cache_read(pid), error = function(e) NULL)
-  if (is.data.frame(prior) && nrow(prior) > 0) {
-    long_file <- try_save(
-      plot_longitudinal_delta(analysis, prior, language = language),
-      "longitudinal_delta", w = 6.8, h = 3.2)
-    if (!is.null(long_file)) out$graph_longitudinal <- long_file
-  }
+  c(out, longitudinal_graph(analysis, language))
+}
 
-  out
+# Figure of the longitudinal section, as a one-item list, or an empty list when
+# no earlier test is saved. It is separate from the other figures because the
+# report prints it with its own section.
+longitudinal_graph <- function(analysis, language) {
+  prior <- tryCatch(
+    longitudinal_prior(analysis@data@participant@id,
+                       analysis@data@metadata@test_date),
+    error = function(e) NULL
+  )
+  if (is.null(prior)) return(list())
+  file <- tempfile("longitudinal_delta_", fileext = ".png")
+  tryCatch({
+    p <- plot_longitudinal_delta(analysis,
+                                 longitudinal_prior_analysis(analysis, prior),
+                                 language = language)
+    ggplot2::ggsave(file, p, width = 6.8, height = 3.2, dpi = 300)
+    list(graph_longitudinal = file)
+  }, error = function(e) list())
 }
 
 # ---- Phase 7 helpers --------------------------------------------------------
@@ -232,7 +256,9 @@ build_phase7_template_data <- function(analysis, language, report_sections,
   # Figure titles and captions live in the translation files; the report
   # only sees what is forwarded here.
   for (key in c("section_vo2_power_slope", "section_zscore_strip",
-                "caption_vo2_power_slope", "caption_zscore_strip")) {
+                "caption_vo2_power_slope", "caption_zscore_strip",
+                "section_longitudinal", "caption_longitudinal",
+                "ftp_factor")) {
     out[[key]] <- escape_typst(tr(key, language))
   }
 
@@ -351,8 +377,10 @@ build_phase7_template_data <- function(analysis, language, report_sections,
 
   # Longitudinal gate: cache has prior entry
   has_long <- want("longitudinal")
-  prior <- tryCatch(longitudinal_cache_read(participant@id %||% ""),
-                    error = function(e) NULL)
+  prior <- tryCatch(
+    longitudinal_prior(participant@id, analysis@data@metadata@test_date),
+    error = function(e) NULL
+  )
   out$has_longitudinal <- isTRUE(has_long) && !is.null(prior) &&
     (is.data.frame(prior) && nrow(prior) > 0)
 
@@ -576,7 +604,10 @@ build_phase7_template_data <- function(analysis, language, report_sections,
   out
 }
 
-build_report_graph_cache_key <- function(analysis, language, athlete_sport, athlete_level) {
+build_report_graph_cache_key <- function(analysis, language, athlete_sport, athlete_level,
+                                         prediction_source = "jones",
+                                         expected_equation = NULL,
+                                         expected_efficiency = 0.20) {
   breaths <- analysis@data@breaths
   peaks <- analysis@peaks
   thresholds <- analysis@thresholds
@@ -610,6 +641,10 @@ build_report_graph_cache_key <- function(analysis, language, athlete_sport, athl
     language,
     athlete_sport %||% "",
     athlete_level %||% "",
+    prediction_source,
+    analysis_modality(analysis) %||% "",
+    expected_equation %||% "",
+    expected_efficiency,
     sep = "|"
   )
 }

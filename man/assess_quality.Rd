@@ -14,6 +14,12 @@ assess_quality(x, ...)
 \describe{
 \item{rpe}{Optional RPE value for maximal criteria assessment}
 \item{lactate}{Optional lactate value for maximal criteria assessment}
+\item{language}{Language of the data quality recommendations, \code{"en"}
+(default) or \code{"fr"}}
+\item{criteria_data}{CpetData used for the effort criteria, such as the
+averaged data when \code{x} holds single breaths (NULL = use \code{x})}
+\item{modality, expected_equation, expected_efficiency}{Passed to
+\code{\link[=assess_protocol_quality]{assess_protocol_quality()}}}
 }}
 }
 \value{

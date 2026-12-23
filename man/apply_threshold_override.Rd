@@ -9,7 +9,9 @@ apply_threshold_override(thresholds, override, data)
 \arguments{
 \item{thresholds}{The detected \link{Thresholds}, or \code{NULL}.}
 
-\item{override}{A list with \code{vt1_vo2}, \code{vt2_vo2} and \code{source}.}
+\item{override}{A list with \code{vt1_vo2}, \code{vt2_vo2} and \code{source}. When
+\code{vt1_source} or \code{vt2_source} is given it takes precedence for that
+threshold; \code{"auto"} keeps the detected one, with its method.}
 
 \item{data}{The averaged \link{CpetData} the correction was made on.}
 }

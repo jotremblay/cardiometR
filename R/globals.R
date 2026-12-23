@@ -7,6 +7,7 @@ utils::globalVariables(c(
   "time_bin",
   "time_min",
   "time_plot",
+  "signal",
   "vo2_ml",
   "vco2_ml",
   "ve_l",
@@ -96,7 +97,6 @@ utils::globalVariables(c(
   "pct_label",
   "status_lbl",
   "yintercept",
-  "is_std",
   "slope_lbl",
   "ref_y",
   "xmid"

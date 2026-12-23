@@ -4,12 +4,14 @@
 \alias{mod_report_ui}
 \title{Report Module UI}
 \usage{
-mod_report_ui(id, language = "en")
+mod_report_ui(id, language = "en", sections = NULL)
 }
 \arguments{
 \item{id}{Module namespace ID.}
 
 \item{language}{Language code ("en" or "fr").}
+
+\item{sections}{Section checklist, from \code{\link[=mod_settings_sections_ui]{mod_settings_sections_ui()}}.}
 }
 \value{
 A Shiny UI element.

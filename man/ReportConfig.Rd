@@ -13,7 +13,9 @@ ReportConfig(
   technician = character(0),
   output_format = "pdf",
   template = character(0),
-  prediction_source = "jones"
+  prediction_source = "jones",
+  expected_vo2_equation = character(0),
+  expected_efficiency = 0.2
 )
 }
 \arguments{
@@ -34,6 +36,13 @@ ReportConfig(
 \item{template}{Optional path to custom Typst template}
 
 \item{prediction_source}{Prediction equation source: "jones" or "prefaut" (default "jones")}
+
+\item{expected_vo2_equation}{Equation of the expected VO2 line in the figures.
+Cycling: \code{"acsm"} (default) or \code{"gross_efficiency"}. Treadmill: \code{"leger"}
+(default), \code{"leger_simplified"} or \code{"acsm"}.}
+
+\item{expected_efficiency}{Gross efficiency as a fraction (default 0.20), used
+by \code{"gross_efficiency"}}
 }
 \value{
 A ReportConfig S7 object

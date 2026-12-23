@@ -440,3 +440,176 @@ test_that("mod_results_server renders ventilatory_indices_display", {
     }
   )
 })
+
+test_that("using a method changes only the threshold that the method detected", {
+  auto <- Thresholds(vt1_vo2 = 4299, vt1_method = "ve_vo2", vt2_vo2 = 4699,
+                     vt2_method = "end_tidal", confidence = "high")
+  data <- read_cpet(
+    system.file("extdata", "example_cosmed.xlsx", package = "cardiometR"),
+    quiet = TRUE
+  )
+  local_mocked_bindings(
+    detect_thresholds = function(x, methods, ...) {
+      if (length(methods) > 1) return(auto)
+      if (methods == "v_slope") Thresholds(vt1_vo2 = 4121) else Thresholds()
+    }
+  )
+  override <- shiny::reactiveVal(NULL)
+  shiny::testServer(
+    mod_thresholds_server,
+    args = list(
+      language = shiny::reactiveVal("en"),
+      averaged_data = shiny::reactive(data),
+      settings = shiny::reactive(list(averaging_window = 30,
+                                      threshold_methods = c("v_slope", "ve_vo2"))),
+      override = override
+    ),
+    {
+      session$setInputs(mode = "auto", vt1_vo2 = 4299, vt2_vo2 = 4699)
+      expect_null(override())
+
+      session$setInputs(mode = "compare", keep_method = "v_slope")
+      expect_equal(override()$vt1_vo2, 4121)
+      expect_identical(override()$vt1_source, "v_slope")
+      expect_equal(override()$vt2_vo2, 4699)
+      expect_identical(override()$vt2_source, "auto")
+
+      # An untouched slider is not a manual correction.
+      session$setInputs(mode = "adjust", vt1_vo2 = 4121, vt2_vo2 = 4699)
+      expect_identical(override()$vt1_source, "v_slope")
+      session$setInputs(vt2_vo2 = 4799)
+      expect_identical(override()$vt2_source, "manual")
+      expect_identical(override()$source, "manual")
+
+      session$setInputs(mode = "auto")
+      expect_null(override())
+    }
+  )
+})
+
+test_that("opening the sliders does not create an undetected threshold", {
+  data <- read_cpet(
+    system.file("extdata", "example_cosmed.xlsx", package = "cardiometR"),
+    quiet = TRUE
+  )
+  local_mocked_bindings(detect_thresholds = function(x, ...) Thresholds(vt2_vo2 = 4699))
+  override <- shiny::reactiveVal(NULL)
+  shiny::testServer(
+    mod_thresholds_server,
+    args = list(
+      language = shiny::reactiveVal("en"),
+      averaged_data = shiny::reactive(data),
+      settings = shiny::reactive(list(threshold_methods = "end_tidal")),
+      override = override
+    ),
+    {
+      session$flushReact()
+      start <- placeholder$vt1
+      expect_true(has_value(start))
+      session$setInputs(mode = "adjust", vt1_vo2 = start, vt2_vo2 = 4699)
+      expect_null(override())
+      session$setInputs(vt1_vo2 = start + 200)
+      expect_equal(override()$vt1_vo2, start + 200)
+      expect_identical(override()$vt2_source, "auto")
+    }
+  )
+})
+
+test_that("a correction survives settings that do not affect the detection", {
+  data <- read_cpet(
+    system.file("extdata", "example_cosmed.xlsx", package = "cardiometR"),
+    quiet = TRUE
+  )
+  settings <- shiny::reactiveVal(list(
+    averaging_window = 30, threshold_methods = c("v_slope", "ve_vo2", "end_tidal"),
+    report_sections = character()
+  ))
+  override <- shiny::reactiveVal(NULL)
+  opened <- shiny::reactiveVal(1)
+  shiny::testServer(
+    mod_thresholds_server,
+    args = list(
+      language = shiny::reactiveVal("en"),
+      averaged_data = shiny::reactive(data),
+      settings = settings, override = override, test = opened
+    ),
+    {
+      session$flushReact()
+      vt2 <- round(auto_thresholds()@vt2_vo2)
+      session$setInputs(mode = "adjust", vt1_vo2 = round(auto_thresholds()@vt1_vo2),
+                        vt2_vo2 = vt2 + 100)
+      expect_equal(override()$vt2_vo2, vt2 + 100)
+
+      changed <- settings()
+      changed$report_sections <- "thresholds"
+      settings(changed)
+      session$flushReact()
+      expect_equal(override()$vt2_vo2, vt2 + 100)
+
+      # Other methods give another detection: the correction is removed.
+      changed$threshold_methods <- "v_slope"
+      settings(changed)
+      session$flushReact()
+      expect_null(override())
+
+      session$setInputs(vt2_vo2 = vt2 + 200)
+      expect_equal(override()$vt2_vo2, vt2 + 200)
+      opened(2)
+      session$flushReact()
+      expect_null(override())
+    }
+  )
+})
+
+test_that("the effort criteria follow the corrected age", {
+  data <- read_cpet(
+    system.file("extdata", "example_cosmed.xlsx", package = "cardiometR"),
+    quiet = TRUE
+  )
+  person <- shiny::reactiveVal(data@participant)
+  shiny::testServer(
+    mod_quality_server,
+    args = list(
+      language = shiny::reactiveVal("en"), cpet_data = shiny::reactive(data),
+      analysis = shiny::reactive(NULL), participant = person
+    ),
+    {
+      session$flushReact()
+      before <- quality()@exercise_criteria@hr_pct_predicted
+      younger <- person()
+      younger@age <- 14
+      person(younger)
+      expect_lt(quality()@exercise_criteria@hr_pct_predicted, before)
+    }
+  )
+})
+
+test_that("the settings return the equation of the modality in use", {
+  skip_if_not_installed("shiny")
+  shiny::testServer(
+    mod_settings_server,
+    args = list(language = shiny::reactiveVal("en")),
+    {
+      session$setInputs(modality = "cycling", expected_cycling = "acsm",
+                        expected_treadmill = "leger", gross_efficiency = 20)
+      expect_identical(settings()$expected_equation, "acsm")
+
+      session$setInputs(expected_cycling = "ge_elite")
+      expect_identical(settings()$expected_equation, "gross_efficiency")
+      expect_equal(settings()$gross_efficiency, expected_gross_efficiency("elite"))
+
+      session$setInputs(expected_cycling = "ge_custom", gross_efficiency = 21.5)
+      expect_equal(settings()$gross_efficiency, 21.5)
+      # An empty or impossible value returns to the default.
+      for (value in list(NA, 2, 80)) {
+        session$setInputs(gross_efficiency = value)
+        expect_equal(settings()$gross_efficiency, 20)
+      }
+
+      session$setInputs(modality = "treadmill")
+      expect_identical(settings()$expected_equation, "leger")
+      session$setInputs(modality = "other")
+      expect_null(settings()$expected_equation)
+    }
+  )
+})

@@ -9,51 +9,42 @@
 mod_upload_ui <- function(id, language = "en") {
   ns <- shiny::NS(id)
 
-  bslib::layout_columns(
-    col_widths = c(6, 6, 12),
-    fill = FALSE,
-
-    # Upload card
-    bslib::card(
-      bslib::card_header(
-        class = "bg-primary text-white",
-        shiny::icon("upload"),
-        shiny::span(id = ns("upload_header"), tr("nav_upload", language))
+  # One column with a large drop area until a test is open. The server then
+  # adds the "has-test" class, which narrows this column and places the
+  # reading of the file beside it.
+  shiny::div(
+    id = ns("start"),
+    class = "start",
+    shiny::div(
+      class = "start-file",
+      i18n_text("start_title", language, shiny::h1, class = "start-title"),
+      i18n_text("start_intro", language, shiny::p, class = "start-intro"),
+      shiny::div(
+        class = "dropzone",
+        shiny::fileInput(
+          ns("file"),
+          label = i18n_text("upload_prompt", language),
+          accept = c(".xlsx", ".xls", ".csv", ".tsv", ".txt"),
+          buttonLabel = i18n_text("browse", language),
+          placeholder = "",
+          width = "100%"
+        ),
+        i18n_text("upload_hint", language, shiny::p, class = "dropzone-hint")
       ),
-      bslib::card_body(
-        shiny::div(
-          class = "upload-dropzone",
-          shiny::fileInput(
-            ns("file"),
-            label = tr("upload_prompt", language),
-            accept = c(".xlsx", ".xls", ".csv", ".tsv", ".txt"),
-            buttonLabel = tr("browse", language),
-            placeholder = if (identical(language, "fr")) "Aucun fichier s\u00e9lectionn\u00e9" else "No file selected",
-            width = "100%"
-          ),
-          shiny::tags$small(
-            id = ns("upload_hint"),
-            class = "text-muted",
-            tr("upload_hint", language)
-          )
-        )
+      shiny::uiOutput(ns("import_error")),
+      shiny::p(
+        class = "start-example",
+        i18n_text("example_prompt", language),
+        shiny::actionLink(ns("load_example"), i18n_text("example_link", language))
       )
     ),
-
-    # Validation status card
-    bslib::card(
-      bslib::card_header(
-        shiny::icon("check-circle"),
-        shiny::span(id = ns("validation_header"), tr("validation_status", language))
-      ),
-      bslib::card_body(
-        shiny::uiOutput(ns("validation_display"))
-      )
-    ),
-
-    # How the file was read. Collapsed by default: it only matters when
-    # something looks wrong, but then it is the first place to look.
-    shiny::uiOutput(ns("import_report_display"))
+    shiny::div(
+      class = "start-reading",
+      shiny::uiOutput(ns("validation_display")),
+      # How the file was read. Collapsed by default: it only matters when
+      # something looks wrong, but then it is the first place to look.
+      shiny::uiOutput(ns("import_report_display"))
+    )
   )
 }
 
@@ -74,67 +65,64 @@ mod_upload_server <- function(id, language) {
     # Reactive values to store results
     cpet_data <- shiny::reactiveVal(NULL)
     validation <- shiny::reactiveVal(NULL)
+    import_error <- shiny::reactiveVal(NULL)
+    file_name <- shiny::reactiveVal(NULL)
 
-    # Update static text when language changes
+    # Re-run validation so the messages of an open file switch language along
+    # with the interface.
     shiny::observeEvent(language(), {
-      lang <- language()
-      session$sendCustomMessage("update_text", as.list(stats::setNames(
-        c(tr("nav_upload", lang), tr("validation_status", lang), tr("upload_hint", lang)),
-        c(ns("upload_header"), ns("validation_header"), ns("upload_hint"))
-      )))
-      session$sendCustomMessage("update_input_label", list(
-        id = ns("file"),
-        label = tr("upload_prompt", lang)
-      ))
-      session$sendCustomMessage("update_button_label", list(
-        selector = sprintf(".shiny-input-container:has(#%s) .btn-file", ns("file")),
-        label = tr("browse", lang)
-      ))
-      # Re-run validation so the already-uploaded file's messages switch
-      # language along with the UI.
       if (!is.null(cpet_data())) {
-        validation(validate(cpet_data(), language = lang))
+        validation(validate(cpet_data(), language = language()))
       }
     })
 
-    # Process uploaded file
-    shiny::observeEvent(input$file, {
-      shiny::req(input$file)
-
-      # Localize Shiny's built-in "Upload complete" progress-bar text.
-      session$sendCustomMessage("localize_upload_progress", list(
-        id = ns("file"),
-        text = tr("upload_complete", language())
-      ))
-
+    # Read one file. A file that cannot be read closes the previous test, so
+    # its results are never mistaken for those of the new file.
+    load_file <- function(path, name) {
+      file_name(name)
       tryCatch({
-        # Read CPET data
-        data <- read_cpet(input$file$datapath)
-
-        # Validate data
+        data <- read_cpet(path)
         val <- validate(data, language = language())
-
-        # Store results
+        import_error(NULL)
         cpet_data(data)
         validation(val)
-
-        # Show success notification
-        shiny::showNotification(
-          tr("file_valid", language()),
-          type = "message",
-          duration = 3
-        )
-
       }, error = function(e) {
-        # Show error notification
-        shiny::showNotification(
-          paste(tr("file_invalid", language()), e$message),
-          type = "error",
-          duration = 5
-        )
         cpet_data(NULL)
         validation(NULL)
+        import_error(cli::ansi_strip(conditionMessage(e)))
       })
+    }
+
+    shiny::observeEvent(input$file, {
+      shiny::req(input$file)
+      load_file(input$file$datapath, input$file$name)
+    })
+
+    shiny::observeEvent(input$load_example, {
+      path <- system.file("extdata", "example_cosmed.xlsx", package = "cardiometR")
+      load_file(path, basename(path))
+    })
+
+    shiny::observe({
+      session$sendCustomMessage("toggle_class", list(
+        id = ns("start"), class = "has-test", on = !is.null(cpet_data())
+      ))
+    })
+
+    # Stays on screen until another file is chosen.
+    output$import_error <- shiny::renderUI({
+      message <- import_error()
+      if (is.null(message)) return(NULL)
+      lang <- language()
+      notice(
+        "alert", role = "alert",
+        title = sprintf(tr("import_failed", lang), file_name()),
+        shiny::p(tr("import_failed_help", lang)),
+        shiny::tags$details(
+          shiny::tags$summary(tr("import_failed_detail", lang)),
+          shiny::tags$pre(message)
+        )
+      )
     })
 
     # Render the import report
@@ -149,117 +137,65 @@ mod_upload_server <- function(id, language) {
     # Render validation display
     output$validation_display <- shiny::renderUI({
       val <- validation()
+      data <- cpet_data()
       lang <- language()
+      if (is.null(val) || is.null(data)) return(NULL)
 
-      if (is.null(val)) {
-        return(
-          shiny::div(
-            class = "empty-state",
-            role = "status",
-            `aria-live` = "polite",
-            shiny::icon("cloud-arrow-up"),
-            shiny::p(tr("upload_prompt", lang))
-          )
-        )
+      n_warnings <- length(val@warnings)
+      status <- if (!val@is_valid) "alert" else if (n_warnings > 0) "caution" else "ok"
+      headline <- switch(status,
+        alert = tr("reading_errors", lang),
+        caution = if (n_warnings == 1L) {
+          tr("reading_warning_one", lang)
+        } else {
+          sprintf(tr("reading_warnings", lang), n_warnings)
+        },
+        tr("reading_ok", lang)
+      )
+      points <- c(val@errors, val@warnings)
+
+      fact <- function(key, value) {
+        shiny::tagList(shiny::tags$dt(tr_ui(key, lang)), shiny::tags$dd(value))
       }
 
-      # Build validation summary
-      shiny::tagList(
-        # Overall status
-        if (val@is_valid) {
-          shiny::div(
-            class = "alert alert-success",
-            role = "status",
-            `aria-live` = "polite",
-            shiny::icon("check-circle"),
-            tr("validation_passed", lang)
-          )
-        } else {
-          shiny::div(
-            class = "alert alert-danger",
-            role = "alert",
-            `aria-live` = "assertive",
-            shiny::icon("exclamation-circle"),
-            tr("validation_errors", lang)
-          )
-        },
-
-        # Errors
-        if (length(val@errors) > 0) {
-          shiny::div(
-            class = "mb-3",
-            shiny::tags$strong(class = "text-danger", tr("validation_errors", lang)),
-            shiny::tags$ul(
-              class = "text-danger",
-              lapply(val@errors, function(e) shiny::tags$li(e))
-            )
-          )
-        },
-
-        # Warnings
-        if (length(val@warnings) > 0) {
-          shiny::div(
-            class = "mb-3",
-            shiny::tags$strong(class = "text-warning", tr("validation_warnings", lang)),
-            shiny::tags$ul(
-              class = "text-warning",
-              lapply(val@warnings, function(w) shiny::tags$li(w))
-            )
-          )
-        },
-
-        # Info
+      shiny::div(
+        class = "panel",
+        shiny::div(
+          class = "reading-head",
+          shiny::h2(data@participant@name),
+          shiny::span(class = "reading-file", file_name())
+        ),
+        shiny::tags$dl(
+          class = "facts",
+          fact("test_date", format(data@metadata@test_date, "%Y-%m-%d")),
+          fact("device", data@metadata@device),
+          fact("breaths_label", nrow(data@breaths))
+        ),
+        notice(
+          status, title = headline,
+          role = if (val@is_valid) "status" else "alert",
+          if (length(points) > 0) shiny::tags$ul(lapply(points, shiny::tags$li))
+        ),
         if (length(val@info) > 0) {
           shiny::div(
-            class = "mb-3",
-            shiny::tags$strong(class = "text-info", tr("info_label", lang)),
-            shiny::tags$ul(
-              class = "text-info small",
-              lapply(val@info, function(i) shiny::tags$li(i))
-            )
+            class = "reading-info",
+            shiny::h3(tr("info_label", lang)),
+            shiny::tags$ul(lapply(val@info, shiny::tags$li))
           )
         },
-
-        # File info
-        if (!is.null(cpet_data())) {
-          data <- cpet_data()
-          shiny::div(
-            class = "mt-3 pt-3 border-top",
-            shiny::tags$dl(
-              class = "row mb-0",
-              shiny::tags$dt(class = "col-sm-4", tr("participant_name", lang)),
-              shiny::tags$dd(class = "col-sm-8", data@participant@name),
-              shiny::tags$dt(class = "col-sm-4", tr("test_date", lang)),
-              shiny::tags$dd(class = "col-sm-8", format(data@metadata@test_date, "%Y-%m-%d")),
-              shiny::tags$dt(class = "col-sm-4", tr("breaths_label", lang)),
-              shiny::tags$dd(class = "col-sm-8", nrow(data@breaths)),
-              shiny::tags$dt(class = "col-sm-4", tr("device", lang)),
-              shiny::tags$dd(class = "col-sm-8", data@metadata@device)
-            )
-          )
-        },
-
-        # Move on to the analysis settings.
-        if (!is.null(cpet_data())) {
-          shiny::div(
-            class = "d-flex justify-content-end mt-3",
-            shiny::actionButton(
-              ns("go_configure"),
-              label = tr("configure_analysis", lang),
-              icon = shiny::icon("arrow-right"),
-              class = "btn-primary btn-sm"
-            )
-          )
-        }
+        shiny::div(
+          class = "panel-actions",
+          goto_button("results", tr("see_results", lang), class = "btn btn-primary"),
+          goto_button("configure", tr("check_settings", lang),
+                      class = "btn btn-outline-secondary")
+        )
       )
     })
-
 
     # Return reactive values
     list(
       cpet_data = cpet_data,
       validation = validation,
-      go_configure = shiny::reactive(input$go_configure),
       set_cpet_data = function(data) {
         cpet_data(data)
         if (is.null(data)) {
@@ -317,7 +253,7 @@ import_report_panel <- function(report, language = "en") {
   )
 
   columns_table <- shiny::tags$table(
-    class = "table table-sm mb-2",
+    class = "table table-sm table-clean mb-3",
     shiny::tags$thead(shiny::tags$tr(
       shiny::tags$th(tr("import_col_source", language)),
       shiny::tags$th(tr("import_col_canonical", language)),
@@ -326,7 +262,7 @@ import_report_panel <- function(report, language = "en") {
     shiny::tags$tbody(lapply(seq_len(nrow(mapped)), function(i) {
       row <- mapped[i, ]
       unit <- if (!is.na(row$factor) && row$factor != 1) {
-        sprintf("%s to %s", row$unit_from, row$unit_to)
+        paste(row$unit_from, "\u2192", row$unit_to)
       } else {
         row$unit_to %||% ""
       }
@@ -345,7 +281,7 @@ import_report_panel <- function(report, language = "en") {
       shiny::tags$ul(lapply(seq_len(nrow(converted)), function(i) {
         row <- converted[i, ]
         shiny::tags$li(sprintf(
-          "%s: %s to %s (x%s)",
+          "%s: %s \u2192 %s (\u00d7 %s)",
           row$source, row$unit_from, row$unit_to, signif(row$factor, 6)
         ))
       }))
@@ -368,7 +304,7 @@ import_report_panel <- function(report, language = "en") {
         } else {
           tr("import_phase_rows", language)
         }
-        shiny::tags$li(sprintf("%s to %s (%d %s)", row$raw, target,
+        shiny::tags$li(sprintf("%s \u2192 %s (%d %s)", row$raw, target,
                                row$n, unit))
       }))
     )
@@ -409,9 +345,9 @@ import_report_panel <- function(report, language = "en") {
 
   bslib::accordion(
     open = FALSE,
+    class = "mt-3",
     bslib::accordion_panel(
       title = tr("import_report_title", language),
-      icon = shiny::icon("file-import"),
       summary_block,
       columns_table,
       converted_block,

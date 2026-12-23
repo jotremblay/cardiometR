@@ -8,6 +8,9 @@
 
 \item{expected_vo2_slope}{Expected VO2/workload slope (mL/min/W for cycling, mL/kg/min/kph for treadmill)}
 
+\item{expected_vo2_equation}{Equation of the expected VO2 in \code{stage_details}, or
+NULL when the modality has none}
+
 \item{actual_vo2_slope}{Observed VO2/workload slope from linear regression}
 
 \item{slope_deviation_pct}{Percentage deviation from expected slope}

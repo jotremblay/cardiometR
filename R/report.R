@@ -23,6 +23,8 @@ report_graph_cache <- new.env(parent = emptyenv())
 #' @param report_sections Optional character vector of sections to include
 #'   (e.g., c("protocol_details", "stage_table", "thresholds", "graphs")).
 #'   When NULL, all sections with data are included.
+#' @param rpe,lactate Optional rating of perceived exertion (6-20) and peak blood
+#'   lactate (mmol/L). They count as effort criteria in the validity statement.
 #' @param signature_date Optional Date stamped next to the physician signature
 #'   (defaults to `Sys.Date()`).
 #'
@@ -55,12 +57,16 @@ generate_report <- function(analysis,
                             clinical_notes = NULL,
                             interpretation = NULL,
                             report_sections = NULL,
-                            signature_date = NULL) {
+                            signature_date = NULL,
+                            rpe = NULL,
+                            lactate = NULL) {
 
   # Validate inputs
   if (!inherits(analysis, "CpetAnalysis") && !grepl("CpetAnalysis$", class(analysis)[1])) {
     cli::cli_abort("analysis must be a CpetAnalysis object")
   }
+  rpe <- check_optional_criterion(rpe, "rpe", 6, 20)
+  lactate <- check_optional_criterion(lactate, "lactate", 0, 30)
 
   # Set default output file
   if (is.null(output_file)) {
@@ -71,6 +77,9 @@ generate_report <- function(analysis,
 
   language <- config@language
   prediction_source <- config@prediction_source
+  # Stops here when the equation belongs to the other modality.
+  expected_equation <- resolve_expected_equation(config@expected_vo2_equation,
+                                                 analysis_modality(analysis))
 
   # Get labels for the report
   labels <- get_report_labels(language)
@@ -85,7 +94,9 @@ generate_report <- function(analysis,
     athlete_sport = athlete_sport,
     athlete_level = athlete_level,
     report_sections = report_sections,
-    signature_date = signature_date
+    signature_date = signature_date,
+    rpe = rpe,
+    lactate = lactate
   )
 
   # Generate graphs if requested (and section is enabled)
@@ -96,7 +107,9 @@ generate_report <- function(analysis,
   if (include_graphs && graphs_enabled) {
     graph_files <- tryCatch(
       generate_report_graphs(analysis, language, athlete_sport, athlete_level,
-                             prediction_source = prediction_source),
+                             prediction_source = prediction_source,
+                             expected_equation = expected_equation,
+                             expected_efficiency = config@expected_efficiency),
       error = function(e) {
         cli::cli_warn(c(
           "Graph generation failed; report will show a missing-graphs banner.",
@@ -115,6 +128,13 @@ generate_report <- function(analysis,
         "Critical physiology graphs are missing from the report.",
         "i" = "A banner is written into the PDF so the gap is not silent."
       ))
+    }
+  }
+  if (include_graphs && !graphs_enabled && "longitudinal" %in% report_sections) {
+    long_graph <- longitudinal_graph(analysis, language)
+    if (length(long_graph) > 0) {
+      on.exit(cleanup_temp_files(long_graph), add = TRUE)
+      template_data <- c(template_data, long_graph)
     }
   }
   template_data$has_graphs <- has_graphs
@@ -244,6 +264,7 @@ get_report_labels <- function(language = "en") {
     param_peak_rule_value = "highest %d s average",
     param_thresholds = "Thresholds",
     param_predicted = "Predicted values",
+    param_expected = "Expected VO2",
     param_exclusion = "Exclusion rule",
     param_exclusion_value = "+/- 3 SD (Lamarra)",
     param_render = "Render",
@@ -371,6 +392,7 @@ get_report_labels <- function(language = "en") {
     param_peak_rule_value = "moyenne %d s la plus \u00e9lev\u00e9e",
     param_thresholds = "Seuils",
     param_predicted = "Valeurs pr\u00e9dites",
+    param_expected = "VO2 attendu",
     param_exclusion = "R\u00e8gle d'exclusion",
     param_exclusion_value = "+/- 3 ET (Lamarra)",
     param_render = "Rendu",
@@ -409,3 +431,15 @@ get_report_labels <- function(language = "en") {
 }
 
 
+
+
+# One optional effort criterion. NULL and NA mean "not measured". Any other
+# value outside the range is an error, because the report would otherwise lose
+# the whole validity statement without a message.
+check_optional_criterion <- function(x, name, min, max) {
+  if (is.null(x) || (length(x) == 1L && is.na(x))) return(NULL)
+  if (!is.numeric(x) || length(x) != 1L || x < min || x > max) {
+    cli::cli_abort("{.arg {name}} must be one number between {min} and {max}.")
+  }
+  x
+}

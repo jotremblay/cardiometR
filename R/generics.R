@@ -214,15 +214,22 @@ assess_maximal_criteria <- new_generic("assess_maximal_criteria", "x")
 #' @param ... Additional arguments passed to methods, including:
 #'   \describe{
 #'     \item{modality}{Exercise modality: "cycling", "treadmill", or "auto" (default)}
-#'     \item{expected_slope}{Expected VO2/W slope (NULL = use default for modality)}
+#'     \item{expected_slope}{Expected VO2/W slope in mL/min/W (NULL = the ACSM
+#'       slope, 10.8, for cycling; none for a treadmill)}
+#'     \item{expected_equation}{Equation of the expected VO2 per stage. Cycling:
+#'       `"acsm"` (default) or `"gross_efficiency"`. Treadmill: `"leger"`
+#'       (default), `"leger_simplified"` or `"acsm"`.}
+#'     \item{expected_efficiency}{Gross efficiency as a fraction (default 0.20),
+#'       used by `"gross_efficiency"`}
 #'   }
 #'
 #' @return A ProtocolQuality S7 object
 #'
 #' @details
-#' For cycling, the expected VO2/workload slope is approximately 10 mL/min/W
-#' (range 9-11 mL/min/W is acceptable). This reflects the oxygen cost of
-#' external work on a cycle ergometer.
+#' For cycling, the measured VO2/workload slope is compared with the slope of the
+#' ACSM equation, 10.8 mL/min/W. A difference of up to 15% is acceptable. The
+#' choice of `expected_equation` changes the expected VO2 of each stage, but not
+#' this comparison or the score.
 #'
 #' Quality indicators:
 #' - **Slope deviation**: Actual vs expected VO2/W relationship
@@ -292,6 +299,12 @@ assess_data_quality <- new_generic("assess_data_quality", "x")
 #'   \describe{
 #'     \item{rpe}{Optional RPE value for maximal criteria assessment}
 #'     \item{lactate}{Optional lactate value for maximal criteria assessment}
+#'     \item{language}{Language of the data quality recommendations, `"en"`
+#'       (default) or `"fr"`}
+#'     \item{criteria_data}{CpetData used for the effort criteria, such as the
+#'       averaged data when `x` holds single breaths (NULL = use `x`)}
+#'     \item{modality, expected_equation, expected_efficiency}{Passed to
+#'       [assess_protocol_quality()]}
 #'   }
 #'
 #' @return A QualityAssessment S7 object

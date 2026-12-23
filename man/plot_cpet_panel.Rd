@@ -12,6 +12,7 @@ plot_cpet_panel(
   language = "en",
   averaging_window = 30,
   expected_efficiency = 0.2,
+  expected_equation = NULL,
   modality = NULL,
   dark = FALSE,
   include_phases = FALSE,
@@ -32,8 +33,14 @@ plot_cpet_panel(
 
 \item{averaging_window}{Seconds to average at end of each stage (default 30)}
 
-\item{expected_efficiency}{Gross mechanical efficiency for expected VO2 line
-(default 0.20). Set to NULL to hide expected line.}
+\item{expected_efficiency}{Gross efficiency as a fraction (default 0.20), used
+when \code{expected_equation = "gross_efficiency"}. Set to NULL to hide the
+expected VO2 line.}
+
+\item{expected_equation}{Equation of the expected VO2 line. Cycling:
+\code{"acsm"} (default) or \code{"gross_efficiency"}. Treadmill: \code{"leger"} (default),
+\code{"leger_simplified"} or \code{"acsm"}. See \code{\link[=calculate_expected_vo2_cycling]{calculate_expected_vo2_cycling()}} and
+\code{\link[=calculate_expected_vo2_treadmill]{calculate_expected_vo2_treadmill()}}.}
 
 \item{modality}{Exercise modality: "cycling", "treadmill", or NULL for
 auto-detection from data columns (default NULL)}

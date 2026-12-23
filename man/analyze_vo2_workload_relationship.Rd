@@ -14,7 +14,7 @@ analyze_vo2_workload_relationship(breaths, expected_slope, modality)
 \item{modality}{Exercise modality}
 }
 \value{
-List with actual_slope, deviation_pct, acceptable, r_squared, stage_details
+List with actual_slope, deviation_pct, acceptable, r_squared
 }
 \description{
 Analyze VO2/Workload Relationship

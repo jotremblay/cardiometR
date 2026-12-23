@@ -1,53 +1,6 @@
 # Visualization Functions for cardiometR
 # CPET-specific plots based on clinical guidelines
 
-#' Calculate expected VO2 for treadmill exercise
-#'
-#' @description
-#' Calculates expected VO2 from treadmill speed using the equation from
-#' Leger & Mercier (1984): VO2 (mL/kg/min) = 2.209 + 3.163 * speed (km/h).
-#' Returns absolute VO2 in mL/min.
-#'
-#' @param speed_kmh Treadmill speed in km/h (numeric vector)
-#' @param weight_kg Body weight in kilograms
-#'
-#' @return Numeric vector of expected VO2 values in mL/min
-#'
-#' @references
-#' Leger, L., & Mercier, D. (1984). Gross energy cost of horizontal treadmill
-#' and track running. Sports Medicine, 1(4), 270-277.
-#'
-#' @export
-calculate_expected_vo2_treadmill <- function(speed_kmh, weight_kg) {
-  vo2_rel <- 2.209 + 3.163 * speed_kmh
-  vo2_rel * weight_kg
-}
-
-#' Calculate expected VO2 for cycling exercise
-#'
-#' @description
-#' Calculates the expected metabolic cost (VO2, mL/min) of upright cycle
-#' ergometry from the externally measured power output. Uses the ACSM
-#' metabolic equation for leg cycling (ACSM Guidelines, 10th ed., Chap. 6):
-#' `VO2 (mL/min) = 10.8 * power_w + 7 * body_mass_kg`. The first term
-#' captures the near-linear slope of measured VO2 versus work rate
-#' (~ 10-11 mL.W-1.min-1 across the 18-25 % gross-efficiency range), and
-#' the second term approximates unloaded pedaling plus resting metabolism
-#' (~ 3.5 mL.kg-1.min-1 x body mass).
-#'
-#' @param power_w Power output in watts (numeric vector).
-#' @param weight_kg Body mass in kilograms; used for the resting/unloaded
-#'   component.
-#' @param slope_ml_per_w Slope of the VO2-Power relation, in mL.O2.W-1.min-1.
-#'   Defaults to the ACSM value of `10.8` (range 8-12 across elite to
-#'   low-efficiency riders).
-#' @return Numeric vector of expected VO2 values in mL/min.
-#' @export
-calculate_expected_vo2_cycling <- function(power_w, weight_kg,
-                                           slope_ml_per_w = 10.8) {
-  slope_ml_per_w * power_w + 7 * (weight_kg %||% 75)
-}
-
 #' Calculate stage averages for CPET data
 #'
 #' @description
@@ -220,6 +173,27 @@ resolve_plot_data <- function(x, prefer_stage_summary = FALSE) {
   }
 }
 
+# Dashed line of the expected VO2 over a range of power or speed, with its label.
+expected_vo2_layers <- function(range, modality, weight_kg, equation, efficiency,
+                                language, col, size = 2.4,
+                                hjust = 1.05, vjust = -0.4) {
+  intensity <- seq(range[1], range[2], length.out = 100)
+  line <- tibble::tibble(
+    intensity = intensity,
+    vo2_expected = expected_vo2_at(intensity, modality, weight_kg,
+                                   equation = equation, efficiency = efficiency)
+  )
+  list(
+    ggplot2::geom_line(data = line,
+                       ggplot2::aes(x = .data$intensity, y = .data$vo2_expected),
+                       linetype = "dashed", color = col$ref_line, linewidth = 0.75,
+                       inherit.aes = FALSE),
+    ggplot2::annotate("text", x = range[2], y = max(line$vo2_expected),
+                      label = tr("expected_line_label", language),
+                      hjust = hjust, vjust = vjust, size = size, color = col$muted)
+  )
+}
+
 #' Plot CPET 9-Panel Display
 #'
 #' @description
@@ -234,8 +208,13 @@ resolve_plot_data <- function(x, prefer_stage_summary = FALSE) {
 #' @param time_axis Time axis: "seconds", "minutes", or "auto" (default)
 #' @param language Language for labels: "en" or "fr" (default "en")
 #' @param averaging_window Seconds to average at end of each stage (default 30)
-#' @param expected_efficiency Gross mechanical efficiency for expected VO2 line
-#'   (default 0.20). Set to NULL to hide expected line.
+#' @param expected_efficiency Gross efficiency as a fraction (default 0.20), used
+#'   when `expected_equation = "gross_efficiency"`. Set to NULL to hide the
+#'   expected VO2 line.
+#' @param expected_equation Equation of the expected VO2 line. Cycling:
+#'   `"acsm"` (default) or `"gross_efficiency"`. Treadmill: `"leger"` (default),
+#'   `"leger_simplified"` or `"acsm"`. See [calculate_expected_vo2_cycling()] and
+#'   [calculate_expected_vo2_treadmill()].
 #' @param modality Exercise modality: "cycling", "treadmill", or NULL for
 #'   auto-detection from data columns (default NULL)
 #' @param dark Logical; use the dark `theme_cardiometr_dark()` theme
@@ -265,6 +244,7 @@ plot_cpet_panel <- function(x,
                             language = "en",
                             averaging_window = 30,
                             expected_efficiency = 0.20,
+                            expected_equation = NULL,
                             modality = NULL,
                             dark = FALSE,
                             include_phases = FALSE,
@@ -349,12 +329,14 @@ plot_cpet_panel <- function(x,
       peak_idx <- which.min(abs(breaths$vo2_ml - peaks@vo2_peak))
       peak_time_s <- breaths$time_s[peak_idx]
       peak_power <- if ("power_w" %in% names(breaths)) breaths$power_w[peak_idx] else NA_real_
+      peak_speed <- if ("speed_kmh" %in% names(breaths)) breaths$speed_kmh[peak_idx] else NA_real_
       peak_hr <- if (!is.null(peaks@hr_peak)) peaks@hr_peak else NA_real_
 
       peak_point <- list(
         time_s = peak_time_s,
         time_plot = if (time_axis == "minutes") peak_time_s / 60 else peak_time_s,
         power_w = peak_power,
+        speed_kmh = peak_speed,
         vo2_peak = peaks@vo2_peak,
         hr_peak = peak_hr
       )
@@ -416,73 +398,44 @@ plot_cpet_panel <- function(x,
       ggplot2::theme_void()
   }
 
-  # Panel 2: VO2 vs Power - AEROBIC EFFICIENCY RELATIONSHIP
-  if ("power_w" %in% names(stage_avg) && !all(is.na(stage_avg$power_w)) &&
-      any(stage_avg$power_w > 0, na.rm = TRUE)) {
-    stage_ex <- stage_avg |> dplyr::filter(power_w > 0)
-    p2 <- ggplot2::ggplot(stage_ex, ggplot2::aes(x = power_w, y = vo2_ml)) +
+  # Panel 2: VO2 vs power or speed
+  # Speed is the intensity on a treadmill, power on a cycle ergometer.
+  intensity_col <- if (identical(modality, "treadmill") && has_signal(stage_avg, "speed_kmh")) {
+    "speed_kmh"
+  } else if (has_signal(stage_avg, "power_w")) {
+    "power_w"
+  }
+  if (!is.null(intensity_col)) {
+    stage_ex <- stage_avg |> dplyr::filter(.data[[intensity_col]] > 0)
+    on_speed <- intensity_col == "speed_kmh"
+    intensity_name <- tr(if (on_speed) "speed" else "power", language)
+    p2 <- ggplot2::ggplot(stage_ex, ggplot2::aes(x = .data[[intensity_col]], y = vo2_ml)) +
       ggplot2::geom_line(color = col$vo2, linewidth = 0.7, alpha = 0.55) +
       geom_cpet_points(color = col$vo2, fill = col$pt_fill, size = 2.0, stroke = 0.7) +
       ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0.05, 0.16))) +
       ggplot2::labs(
-        title = if (language == "fr") "V\u0307O\u2082 vs Puissance" else "V\u0307O\u2082 vs Power",
-        x = if (language == "fr") "Puissance (W)" else "Power (W)",
+        title = paste("V\u0307O\u2082 vs", intensity_name),
+        x = sprintf("%s (%s)", intensity_name, if (on_speed) "km/h" else "W"),
         y = gas_label("vo2", language = language)
       ) +
       theme_cpet
 
-    if (!is.null(expected_efficiency) && modality == "cycling") {
-      power_seq <- seq(min(stage_ex$power_w, na.rm = TRUE),
-                       max(stage_ex$power_w, na.rm = TRUE),
-                       length.out = 50)
-      expected_df <- tibble::tibble(
-        power_w = power_seq,
-        vo2_expected = calculate_expected_vo2_cycling(power_seq, weight_kg)
+    # The equations use the unit of one modality, so a treadmill test that has
+    # only an estimated power gets no line.
+    matches_modality <- identical(modality, if (on_speed) "treadmill" else "cycling")
+    if (!is.null(expected_efficiency) && matches_modality) {
+      p2 <- p2 + expected_vo2_layers(
+        range(stage_ex[[intensity_col]], na.rm = TRUE), modality, weight_kg,
+        equation = expected_equation, efficiency = expected_efficiency,
+        language = language, col = col
       )
-      expected_label <- if (language == "fr") "Attendu" else "Expected"
-      p2 <- p2 +
-        ggplot2::geom_line(data = expected_df,
-                           ggplot2::aes(x = power_w, y = vo2_expected),
-                           linetype = "dashed", color = col$ref_line, linewidth = 0.7,
-                           inherit.aes = FALSE) +
-        ggplot2::annotate("text",
-                          x = max(expected_df$power_w),
-                          y = max(expected_df$vo2_expected),
-                          label = expected_label,
-                          hjust = 1.05, vjust = 1.3, size = 2.4, color = col$muted)
-    } else if (!is.null(expected_efficiency) && modality == "treadmill" &&
-               "speed_kmh" %in% names(stage_avg)) {
-      stage_ex_speed <- stage_ex |> dplyr::filter(!is.na(speed_kmh))
-      if (nrow(stage_ex_speed) > 0) {
-        speed_seq <- seq(min(stage_ex_speed$speed_kmh, na.rm = TRUE),
-                         max(stage_ex_speed$speed_kmh, na.rm = TRUE),
-                         length.out = 50)
-        expected_df <- tibble::tibble(
-          speed_kmh = speed_seq,
-          vo2_expected = calculate_expected_vo2_treadmill(speed_seq, weight_kg)
-        )
-        speed_power_fit <- stats::lm(power_w ~ speed_kmh, data = stage_ex_speed)
-        expected_df$power_w <- stats::predict(speed_power_fit, newdata = expected_df)
-        expected_label <- if (language == "fr") "Attendu" else "Expected"
-        p2 <- p2 +
-          ggplot2::geom_line(data = expected_df,
-                             ggplot2::aes(x = power_w, y = vo2_expected),
-                             linetype = "dashed", color = col$ref_line, linewidth = 0.7,
-                             inherit.aes = FALSE) +
-          ggplot2::annotate("text",
-                            x = max(expected_df$power_w),
-                            y = max(expected_df$vo2_expected),
-                            label = expected_label,
-                            hjust = 1.05, vjust = 1.3, size = 2.4, color = col$muted)
-      }
     }
 
-    if (!is.null(peak_point) && length(peak_point$power_w) > 0 &&
-        !anyNA(peak_point$power_w)) {
+    if (!is.null(peak_point) && has_value(peak_point[[intensity_col]])) {
       p2 <- p2 +
-        ggplot2::annotate("point", x = peak_point$power_w, y = peak_point$vo2_peak,
+        ggplot2::annotate("point", x = peak_point[[intensity_col]], y = peak_point$vo2_peak,
                           color = col$vt2, size = 2.6) +
-        ggplot2::annotate("text", x = peak_point$power_w, y = peak_point$vo2_peak,
+        ggplot2::annotate("text", x = peak_point[[intensity_col]], y = peak_point$vo2_peak,
                           label = if (language == "fr") "VO2 pic" else "VO2 peak",
                           hjust = 1.05, vjust = -0.5, size = 2.6, fontface = "bold",
                           color = col$vt2)
@@ -1054,15 +1007,16 @@ plot_gas_exchange <- function(x,
     cli::cli_abort("None of the requested variables found in data")
   }
 
+  # The column is not called "variable": plotly adds one with that name.
   plot_long <- gas_data |>
     tidyr::pivot_longer(
       cols = dplyr::all_of(vars_present),
-      names_to = "variable",
+      names_to = "signal",
       values_to = "value"
     ) |>
     dplyr::mutate(
-      variable = toupper(variable),
-      variable = factor(variable, levels = toupper(variables))
+      signal = toupper(signal),
+      signal = factor(signal, levels = toupper(variables))
     )
 
   # Semantic color palette and descriptive facet labels
@@ -1083,10 +1037,10 @@ plot_gas_exchange <- function(x,
   point_size <- if (plot_source$using_stage_summary) 2.3 else 1.1
   point_alpha <- if (plot_source$using_stage_summary) 0.95 else 0.55
 
-  p <- ggplot2::ggplot(plot_long, ggplot2::aes(x = time_min, y = value, color = variable))
+  p <- ggplot2::ggplot(plot_long, ggplot2::aes(x = time_min, y = value, color = signal))
   if ("RER" %in% toupper(vars_present)) {
     rer_ref <- data.frame(
-      variable = factor("RER", levels = levels(plot_long$variable)),
+      signal = factor("RER", levels = levels(plot_long$signal)),
       yintercept = 1.0
     )
     p <- p + ggplot2::geom_hline(
@@ -1103,7 +1057,7 @@ plot_gas_exchange <- function(x,
   p <- p +
     ggplot2::scale_color_manual(values = colors, name = NULL) +
     ggplot2::facet_wrap(
-      ~ variable, scales = "free_y", ncol = 1,
+      ~ signal, scales = "free_y", ncol = 1,
       labeller = ggplot2::as_labeller(facet_labels)
     ) +
     ggplot2::labs(
@@ -1115,7 +1069,7 @@ plot_gas_exchange <- function(x,
     ggplot2::theme(legend.position = "none")
 
   if (smooth) {
-    p <- p + ggplot2::geom_smooth(method = "loess", se = FALSE, linewidth = 1)
+    p <- p + ggplot2::geom_smooth(method = "loess", formula = y ~ x, se = FALSE, linewidth = 1)
   }
 
   p
@@ -1208,13 +1162,16 @@ plot_heart_rate <- function(x,
 #'
 #' @description
 #' Plots power output against time with VO2 overlay option.
-#' When show_vo2 is TRUE and expected_efficiency is provided, overlays
-#' an expected VO2 dashed line based on mechanical efficiency.
+#' When show_vo2 is TRUE, a dashed line shows the expected VO2, and dotted lines
+#' show slopes of 8, 10 and 12 mL/min/W for comparison.
 #'
 #' @param x A CpetData object
 #' @param show_vo2 Overlay VO2 on secondary axis
-#' @param expected_efficiency Gross mechanical efficiency for expected VO2 line
-#'   (default 0.20). Set to NULL to hide expected line.
+#' @param expected_efficiency Gross efficiency as a fraction (default 0.20), used
+#'   when `expected_equation = "gross_efficiency"`. Set to NULL to hide the
+#'   expected VO2 line.
+#' @param expected_equation Equation of the expected VO2 line: `"acsm"`
+#'   (default) or `"gross_efficiency"`. See [calculate_expected_vo2_cycling()].
 #' @param language Language for labels
 #' @param dark Logical; apply dark theme (default `FALSE`)
 #'
@@ -1230,6 +1187,7 @@ plot_heart_rate <- function(x,
 plot_power <- function(x,
                        show_vo2 = TRUE,
                        expected_efficiency = 0.20,
+                       expected_equation = NULL,
                        language = "en",
                        dark = FALSE) {
   plot_data <- resolve_plot_data(x, prefer_stage_summary = TRUE)
@@ -1250,14 +1208,13 @@ plot_power <- function(x,
   if (show_vo2) {
     power_range <- range(breaths$power_w, na.rm = TRUE)
     resting <- 7 * (weight_kg %||% 75)
-    slopes <- c(8, 9, 10, 11, 12)
+    slopes <- c(8, 10, 12)
     pw_grid <- seq(max(0, power_range[1]), power_range[2], length.out = 80)
     iso_df <- purrr::map_dfr(slopes, function(s) {
       tibble::tibble(
         power_w = pw_grid,
         vo2_ml  = s * pw_grid + resting,
-        slope   = s,
-        is_std  = (s == 10)
+        slope   = s
       )
     })
     iso_ends <- iso_df |>
@@ -1267,17 +1224,18 @@ plot_power <- function(x,
     ex_pw <- breaths |> dplyr::filter(!is.na(power_w), power_w >= 0)
     p <- ggplot2::ggplot(ex_pw, ggplot2::aes(x = power_w, y = vo2_ml)) +
       ggplot2::geom_line(
-        data = iso_df |> dplyr::filter(!is_std),
+        data = iso_df,
         ggplot2::aes(x = power_w, y = vo2_ml, group = slope),
         color = col$ref_line, linetype = "dotted",
         linewidth = 0.55, alpha = 0.65, inherit.aes = FALSE
       ) +
-      ggplot2::geom_line(
-        data = iso_df |> dplyr::filter(is_std),
-        ggplot2::aes(x = power_w, y = vo2_ml, group = slope),
-        color = col$ref_line, linetype = "dashed",
-        linewidth = 0.75, alpha = 0.9, inherit.aes = FALSE
-      ) +
+      (if (!is.null(expected_efficiency)) {
+        expected_vo2_layers(
+          range(pw_grid), "cycling", weight_kg,
+          equation = expected_equation, efficiency = expected_efficiency,
+          language = language, col = col, size = 2.8, hjust = -0.1, vjust = 0.5
+        )
+      }) +
       ggplot2::geom_text(
         data = iso_ends,
         ggplot2::aes(x = power_w, y = vo2_ml, label = slope_lbl),
@@ -1713,16 +1671,16 @@ plot_vo2_power_slope <- function(analysis, language = "en", dark = FALSE) {
     pw_rng <- range(df$power_w, na.rm = TRUE)
     ref_df <- tibble::tibble(
       power_w = pw_rng,
-      ref_y = mid_y + 10.0 * (pw_rng - mid_x)
+      ref_y = mid_y + acsm_cycling_slope * (pw_rng - mid_x)
     )
     p <- p +
       ggplot2::geom_line(data = ref_df,
                          ggplot2::aes(x = .data$power_w, y = .data$ref_y),
                          linetype = "dashed", color = col$ref_line,
                          linewidth = 0.6, alpha = 0.85) +
-      ggplot2::annotate("text", x = max(ref_df$power_w), y = max(ref_df$ref_y),
-                        label = "10 mL/min/W", hjust = 1, vjust = -0.5,
-                        size = 2.8, color = col$muted) +
+      ggplot2::annotate("text", x = Inf, y = -Inf,
+                        label = sprintf(tr("acsm_slope_line", language), acsm_cycling_slope),
+                        hjust = 1.02, vjust = -0.8, size = 2.8, color = col$muted) +
       geom_cpet_points(data = df,
                        ggplot2::aes(x = .data$power_w, y = .data$vo2_ml),
                        color = col$vo2, fill = col$pt_fill, size = 2.0,
@@ -1792,7 +1750,7 @@ plot_zscore_strip <- function(analysis,
   }, logical(1)))
   if (!has_any_z) {
     return(
-      ggplot2::ggplot() +
+      mark_placeholder(ggplot2::ggplot() +
         ggplot2::annotate("text", x = 0.5, y = 0.5,
                           label = tr("insufficient_stratum_data", language),
                           color = col$muted, size = 3.8) +
@@ -1801,7 +1759,7 @@ plot_zscore_strip <- function(analysis,
         ggplot2::labs(x = NULL, y = NULL) +
         theme_cardiometr(base_size = 11, dark = dark, style = "publication") +
         ggplot2::theme(axis.line = ggplot2::element_blank(),
-                       axis.ticks = ggplot2::element_blank())
+                       axis.ticks = ggplot2::element_blank()))
     )
   }
 
@@ -1836,10 +1794,10 @@ plot_zscore_strip <- function(analysis,
     dplyr::mutate(
       label = dplyr::if_else(
         is.finite(.data$z),
-        sprintf("z = %+.2f (%s %.0f)",
+        sprintf("z = %+.2f (%s %s)",
                 .data$z,
-                if (language == "fr") "p" else "pct",
-                percentile_from_z(.data$z)),
+                if (language == "fr") "perc." else "pct",
+                vapply(percentile_from_z(.data$z), fmt_percentile, character(1))),
         tr("insufficient_stratum_data", language)
       )
     )
@@ -2265,7 +2223,7 @@ plot_threshold_panel <- function(x,
     ggplot2::labs(x = NULL, y = gas_label("vco2", language = language)) +
     th_upper
   if (isTRUE(show_smooth) && nrow(ex) >= 10L) {
-    p_vslope <- p_vslope + ggplot2::geom_smooth(method = "loess", se = FALSE, color = col$vo2, linewidth = 0.7)
+    p_vslope <- p_vslope + ggplot2::geom_smooth(method = "loess", formula = y ~ x, se = FALSE, color = col$vo2, linewidth = 0.7)
   }
   p_vslope <- add_vt(p_vslope)
 
@@ -2297,7 +2255,7 @@ plot_threshold_panel <- function(x,
     ggplot2::labs(x = NULL, y = if (language == "fr") "\u00c9quivalents" else "Eq.") +
     th_upper
   if (isTRUE(show_smooth) && nrow(ex) >= 10L) {
-    p_eq <- p_eq + ggplot2::geom_smooth(method = "loess", se = FALSE, linewidth = 0.7)
+    p_eq <- p_eq + ggplot2::geom_smooth(method = "loess", formula = y ~ x, se = FALSE, linewidth = 0.7)
   }
   p_eq <- add_vt(p_eq)
 
@@ -2328,7 +2286,7 @@ plot_threshold_panel <- function(x,
       ggplot2::labs(x = NULL, y = "mmHg") +
       th_upper
     if (isTRUE(show_smooth) && nrow(ex) >= 10L) {
-      p_et <- p_et + ggplot2::geom_smooth(method = "loess", se = FALSE, linewidth = 0.7)
+      p_et <- p_et + ggplot2::geom_smooth(method = "loess", formula = y ~ x, se = FALSE, linewidth = 0.7)
     }
     panels <- c(panels, list(add_vt(p_et)))
   }
@@ -2340,7 +2298,7 @@ plot_threshold_panel <- function(x,
     ggplot2::labs(x = NULL, y = gas_label("ve", language = language)) +
     th_upper
   if (isTRUE(show_smooth) && nrow(ex) >= 10L) {
-    p_ve <- p_ve + ggplot2::geom_smooth(method = "loess", se = FALSE, color = col$ve, linewidth = 0.7)
+    p_ve <- p_ve + ggplot2::geom_smooth(method = "loess", formula = y ~ x, se = FALSE, color = col$ve, linewidth = 0.7)
   }
   panels <- c(panels, list(add_vt(p_ve)))
 
@@ -2524,7 +2482,7 @@ plot_ventilatory_indices <- function(x,
 
   p_oues <- ggplot2::ggplot(oues_df, ggplot2::aes(x = .data$log10_ve, y = .data$vo2_ml)) +
     geom_cpet_points(color = col$vo2, fill = pt_fill, size = 1.9, alpha = 0.8) +
-    ggplot2::geom_smooth(method = "lm", se = TRUE, color = col$vo2,
+    ggplot2::geom_smooth(method = "lm", formula = y ~ x, se = TRUE, color = col$vo2,
                          fill = col$ref_band, alpha = 0.20, linewidth = 0.9) +
     ggplot2::labs(
       title = "OUES",
@@ -2551,7 +2509,7 @@ plot_ventilatory_indices <- function(x,
 
   p_ve <- ggplot2::ggplot(ve_df, ggplot2::aes(x = .data$vco2_l, y = .data$ve_l)) +
     geom_cpet_points(color = col$ve, fill = pt_fill, size = 1.9, alpha = 0.8) +
-    ggplot2::geom_smooth(method = "lm", se = TRUE, color = col$ve,
+    ggplot2::geom_smooth(method = "lm", formula = y ~ x, se = TRUE, color = col$ve,
                          fill = col$ref_band, alpha = 0.20, linewidth = 0.9) +
     ggplot2::labs(
       title = expression(dot(V)[E] / dot(V)*CO[2]),
@@ -2656,7 +2614,7 @@ plot_percentile_gauge <- function(x,
 
   if (is.null(stratum) || is.null(z_res) || !is.finite(z_res$mean) || !is.finite(z_res$sd)) {
     return(
-      ggplot2::ggplot() +
+      mark_placeholder(ggplot2::ggplot() +
         ggplot2::annotate("text", x = 0.5, y = 0.5,
                           label = tr("insufficient_stratum_data", language),
                           color = "gray50") +
@@ -2664,7 +2622,7 @@ plot_percentile_gauge <- function(x,
         ggplot2::scale_y_continuous(breaks = NULL) +
         ggplot2::labs(x = NULL, y = NULL) +
         theme_cardiometr(dark = dark, style = "publication") +
-        ggplot2::theme(axis.line = ggplot2::element_blank(), axis.ticks = ggplot2::element_blank())
+        ggplot2::theme(axis.line = ggplot2::element_blank(), axis.ticks = ggplot2::element_blank()))
     )
   }
 
@@ -2730,3 +2688,12 @@ plot_percentile_gauge <- function(x,
       axis.ticks.y = ggplot2::element_blank()
     )
 }
+
+
+# A plot that holds only a message needs no minimum width.
+mark_placeholder <- function(plot) {
+  attr(plot, "cardiometr_placeholder") <- TRUE
+  plot
+}
+
+is_placeholder <- function(plot) isTRUE(attr(plot, "cardiometr_placeholder"))

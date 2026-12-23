@@ -133,6 +133,7 @@ reference:
       - calculate_running_economy
       - calculate_expected_vo2_cycling
       - calculate_expected_vo2_treadmill
+      - expected_gross_efficiency
       - calculate_delta_efficiency
       - calculate_running_energy_cost
 

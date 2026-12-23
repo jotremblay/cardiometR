@@ -147,18 +147,18 @@ run_app()                 # French interface (default)
 run_app(language = "en")  # English interface
 ```
 
-The app has five steps, one per tab:
+The app has five tabs. The last four need an open test.
 
-1. **Téléverser / Upload** — drop a COSMED file. The validation card
-   reports errors, warnings and how the file was read.
-2. **Configurer / Configure** — correct the participant fields and set
-   the analysis. Every accordion header summarises what is set inside it.
-3. **Résultats / Results** — peak values, resting values, thresholds,
-   the nine-panel plot, and normative z-scores.
-4. **Qualité / Quality** — ACSM maximal-effort criteria, protocol and
-   data quality, stage-by-stage deviations.
-5. **Rapport / Report** — configure the header, read the preview, and
-   render the PDF.
+1. **Téléverser / Upload**: drop a file from the metabolic cart, or open the
+   example test. The tab then shows how the file was read, with any warning.
+2. **Configurer / Configure**: correct the participant fields and the analysis
+   settings. The defaults suit most tests, so this tab is optional.
+3. **Résultats / Results**: peak values and a threshold scale at the top, then
+   four views (overview, thresholds, comparison, stages).
+4. **Qualité / Quality**: maximal-effort criteria, protocol and data quality,
+   and recommendations.
+5. **Rapport / Report**: choose the sections, read the preview, and generate
+   the PDF.
 
 **Reviewing the thresholds.** The Results tab proposes thresholds and
 lets the operator correct them. Three modes: read the automatic

@@ -11,6 +11,7 @@ A Shiny UI definition.
 }
 \description{
 Builds the main Shiny UI using bslib page_navbar with five tabs:
-Upload, Configure, Results, Quality, and Report.
+Upload, Configure, Results, Quality, and Report. The last four show a
+prompt to open a test until a file has been read.
 }
 \keyword{internal}

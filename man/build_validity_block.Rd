@@ -4,7 +4,13 @@
 \alias{build_validity_block}
 \title{Build the Test-Validity Block for the Report}
 \usage{
-build_validity_block(analysis, labels, language = "en")
+build_validity_block(
+  analysis,
+  labels,
+  language = "en",
+  rpe = NULL,
+  lactate = NULL
+)
 }
 \arguments{
 \item{analysis}{A \link{CpetAnalysis} object.}
@@ -12,6 +18,8 @@ build_validity_block(analysis, labels, language = "en")
 \item{labels}{The label list for the report language.}
 
 \item{language}{Language code.}
+
+\item{rpe, lactate}{Optional effort rating and blood lactate.}
 }
 \value{
 A named list of template values.

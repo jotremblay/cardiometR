@@ -4,17 +4,24 @@
 \alias{mod_results_ui}
 \title{Results Module UI}
 \usage{
-mod_results_ui(id, language = "en")
+mod_results_ui(id, language = "en", plots = NULL, thresholds = NULL)
 }
 \arguments{
 \item{id}{Module namespace ID.}
 
 \item{language}{Language code ("en" or "fr").}
+
+\item{plots}{UI of the plots module, shown in the overview.}
+
+\item{thresholds}{UI of the threshold review module.}
 }
 \value{
 A Shiny UI element.
 }
 \description{
-Results Module UI
+The peak values and the threshold scale stay at the top. The rest is
+divided into four views, so each question (what happened, where the
+thresholds are, how the result compares, what each stage gave) has its
+own short page.
 }
 \keyword{internal}

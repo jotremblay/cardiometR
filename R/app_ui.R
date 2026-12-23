@@ -1,15 +1,31 @@
-#' Brand Subtitle Shown Under the App Name
+#' Institutional Logos Shown at the Foot of Every Tab
 #'
 #' @param lang Language code.
-#' @return A character string, e.g. `"Analyse EECR - LPEBA - v0.6.0"`.
+#' @return A Shiny tag.
 #'
 #' @keywords internal
-app_brand_subtitle <- function(lang) {
-  paste(
-    tr("app_subtitle", lang),
-    "LPEBA",
-    paste0("v", utils::packageVersion("cardiometR")),
-    sep = " \u00b7 "
+app_footer <- function(lang) {
+  shiny::tags$footer(
+    class = "app-footer",
+    shiny::div(
+      class = "app-footer-logos",
+      shiny::img(
+        src = "cardiometR/Ec-_kinesiologie_-act_-phy_officiel-RVB.png",
+        alt = "Universit\u00e9 de Montr\u00e9al, \u00c9cole de kin\u00e9siologie et des sciences de l'activit\u00e9 physique"
+      ),
+      shiny::img(
+        src = "cardiometR/Centre_EPIC_ICM.jpg",
+        alt = "Centre \u00c9PIC, Institut de Cardiologie de Montr\u00e9al"
+      )
+    ),
+    shiny::div(
+      class = "app-footer-text",
+      shiny::div("Laboratoire de physiologie de l'exercice et de bio\u00e9nerg\u00e9tique appliqu\u00e9e (LPEBA)"),
+      shiny::div(
+        paste0("cardiometR ", utils::packageVersion("cardiometR"), ". "),
+        i18n_text("local_data_note", lang)
+      )
+    )
   )
 }
 
@@ -18,14 +34,14 @@ app_brand_subtitle <- function(lang) {
 #'
 #' @description
 #' Builds the main Shiny UI using bslib page_navbar with five tabs:
-#' Upload, Configure, Results, Quality, and Report.
+#' Upload, Configure, Results, Quality, and Report. The last four show a
+#' prompt to open a test until a file has been read.
 #'
 #' @return A Shiny UI definition.
 #'
 #' @keywords internal
 app_ui <- function() {
   lang <- getOption("cardiometR.language", "fr")
-  app_page <- function(...) shiny::div(class = "app-page", role = "region", ...)
 
   brand_path <- system.file("app/_brand.yml", package = "cardiometR")
   use_brand <- utils::packageVersion("bslib") >= "0.7.0" &&
@@ -36,207 +52,106 @@ app_ui <- function() {
   } else {
     bslib::bs_theme(
       version = 5,
-      bootswatch = "flatly",
-      primary = "#2E86AB",
-      secondary = "#6c757d"
+      fg = "#1f2d3d", bg = "#ffffff",
+      primary = "#1F6F92", secondary = "#566573",
+      success = "#1A7048", info = "#1F6F92",
+      warning = "#8A5A00", danger = "#B3261E"
     )
   }
 
-  css_dir <- system.file("app/www", package = "cardiometR")
-  app_css_dep <- htmltools::htmlDependency(
+  www_dir <- system.file("app/www", package = "cardiometR")
+  app_dep <- htmltools::htmlDependency(
     name = "cardiometr-app",
     version = as.character(utils::packageVersion("cardiometR")),
-    src = c(file = css_dir),
-    stylesheet = "app.css"
+    src = c(file = www_dir),
+    stylesheet = "app.css",
+    script = "app.js"
   )
+
+  tab <- function(value, ..., needs_test = TRUE) {
+    content <- if (needs_test) requires_test(lang, ...) else shiny::tagList(...)
+    bslib::nav_panel(
+      title = i18n_text(paste0("nav_", value), lang),
+      value = value,
+      shiny::div(class = "app-page", content)
+    )
+  }
 
   bslib::page_navbar(
     id = "main_navbar",
     title = shiny::div(
       class = "app-brand",
       shiny::span(
-        class = "app-logo-plate",
-        shiny::img(
-          src = "cardiometR/Ec-_kinesiologie_-act_-phy_officiel-RVB.png",
-          alt = "Universite de Montreal - kinesiologie",
-          class = "app-logo app-logo-udem"
-        ),
-        shiny::span(class = "app-logo-divider"),
-        shiny::img(
-          src = "cardiometR/Centre_EPIC_ICM.jpg",
-          alt = "Centre EPIC - Institut de Cardiologie de Montreal",
-          class = "app-logo app-logo-epic"
-        ),
-        shiny::span(class = "app-logo-divider"),
-        shiny::img(
-          src = "cardiometR/lpeba_logo.svg",
-          alt = "LPEBA",
-          class = "app-logo app-logo-lab"
-        )
+        class = "app-brand-mark",
+        shiny::img(src = "cardiometR/lpeba_logo.svg", alt = "LPEBA")
       ),
-      shiny::div(
-        class = "app-brand-text",
-        shiny::span(class = "app-brand-title", "cardiometR"),
-        shiny::span(
-          class = "app-brand-subtitle",
-          id = "app_brand_subtitle",
-          app_brand_subtitle(lang)
-        )
-      )
+      shiny::span(class = "app-brand-title", "cardiometR")
     ),
+    window_title = "cardiometR",
+    lang = lang,
     theme = theme,
-    fillable = TRUE,
+    fillable = FALSE,
     navbar_options = bslib::navbar_options(bg = "#1f2d3d", theme = "dark"),
 
-    # Global app styles/scripts
     header = shiny::tagList(
-      app_css_dep,
-      shiny::tags$link(rel = "shortcut icon", type = "image/png",
-                       href = "cardiometr_www/favicon.png"),
-      shiny::tags$script(shiny::HTML("
-        Shiny.addCustomMessageHandler('update_nav_labels', function(labels) {
-          document.querySelectorAll('.nav-link[data-value]').forEach(function(el) {
-            var val = el.getAttribute('data-value');
-            if (labels[val]) {
-              var icon = el.querySelector('i, svg');
-              el.textContent = ' ' + labels[val];
-              if (icon) el.prepend(icon);
-            }
-          });
-        });
-        Shiny.addCustomMessageHandler('update_text', function(data) {
-          Object.keys(data).forEach(function(id) {
-            var el = document.getElementById(id);
-            if (el) el.textContent = data[id];
-          });
-        });
-        Shiny.addCustomMessageHandler('toggle_plot_narrow', function(data) {
-          var el = document.getElementById(data.id);
-          if (el) el.classList.toggle('plot-narrow', !!data.narrow);
-        });
-        Shiny.addCustomMessageHandler('update_input_label', function(data) {
-          var label = document.querySelector('label[for=\"' + data.id + '\"]');
-          if (label) label.textContent = data.label;
-        });
-        Shiny.addCustomMessageHandler('update_button_label', function(data) {
-          var el = document.querySelector(data.selector);
-          if (!el) return;
-          // Preserve child nodes (e.g. Shiny's hidden <input type=\"file\">)
-          // by replacing only the first text node rather than textContent.
-          var replaced = false;
-          for (var i = 0; i < el.childNodes.length; i++) {
-            var n = el.childNodes[i];
-            if (n.nodeType === Node.TEXT_NODE && n.nodeValue.trim().length) {
-              n.nodeValue = data.label;
-              replaced = true;
-              break;
-            }
-          }
-          if (!replaced) el.insertBefore(document.createTextNode(data.label), el.firstChild);
-        });
-        Shiny.addCustomMessageHandler('localize_upload_progress', function(data) {
-          var el = document.getElementById(data.id);
-          if (!el) return;
-          var container = el.closest('.form-group, .shiny-input-container') || el.parentNode;
-          if (!container) return;
-          var observer = new MutationObserver(function() {
-            var bar = container.querySelector('.progress-bar');
-            if (bar && bar.textContent && bar.textContent.match(/Upload complete/i)) {
-              bar.textContent = data.text;
-            }
-          });
-          observer.observe(container, { childList: true, subtree: true, characterData: true });
-          setTimeout(function() { observer.disconnect(); }, 10000);
-        });
-        Shiny.addCustomMessageHandler('update_settings_badges', function(changed) {
-          Object.keys(changed).forEach(function(key) {
-            var btn = document.querySelector('.accordion-button[aria-controls*=\"' + key + '\"]');
-            if (!btn) return;
-            var badge = btn.querySelector('.settings-badge');
-            if (changed[key]) {
-              if (!badge) {
-                badge = document.createElement('span');
-                badge.className = 'settings-badge badge bg-primary ms-2';
-                badge.style.fontSize = '0.65em';
-                badge.textContent = '\\u2022';
-                btn.appendChild(badge);
-              }
-            } else if (badge) {
-              badge.remove();
-            }
-          });
-        });
-      "))
+      app_dep,
+      shiny::tags$head(
+        shiny::tags$link(rel = "shortcut icon", type = "image/png",
+                         href = "cardiometr_www/favicon.png")
+      ),
+      # The first tab describes the file itself, so it does not repeat this.
+      shiny::conditionalPanel(
+        "output.has_test === true && input.main_navbar !== 'upload'",
+        shiny::uiOutput("test_header")
+      )
     ),
+    footer = app_footer(lang),
 
-    # Tab: Upload
-    bslib::nav_panel(
-      title = tr("nav_upload", lang),
-      value = "upload",
-      icon = shiny::icon("upload"),
-      app_page(mod_upload_ui("upload", lang))
-    ),
+    tab("upload", mod_upload_ui("upload", lang), needs_test = FALSE),
 
-    # Tab: Configure
-    bslib::nav_panel(
-      title = tr("nav_configure", lang),
-      value = "configure",
-      icon = shiny::icon("sliders"),
-      app_page(
-        shiny::actionButton(
-          "back_to_upload",
-          label = tr("back_to_upload", lang),
-          icon = shiny::icon("arrow-left"),
-          class = "btn-outline-secondary btn-sm mb-3"
-        ),
-        bslib::layout_columns(
-          col_widths = c(5, 7),
-          mod_participant_ui("participant", lang),
-          mod_settings_ui("settings", lang)
-        )
+    tab(
+      "configure",
+      bslib::layout_columns(
+        col_widths = bslib::breakpoints(sm = 12, lg = c(5, 7)),
+        fill = FALSE,
+        class = "align-items-start",
+        mod_participant_ui("participant", lang),
+        mod_settings_ui("settings", lang)
       )
     ),
 
-    # Tab: Results
-    bslib::nav_panel(
-      title = tr("nav_results", lang),
-      value = "results",
-      icon = shiny::icon("chart-line"),
-      app_page(
-        bslib::layout_columns(
-          col_widths = c(5, 7),
-          mod_results_ui("results", lang),
-          mod_plots_ui("plots", lang, secondary_id = "results",
-                       thresholds_id = "thresholds")
-        )
+    tab(
+      "results",
+      mod_results_ui(
+        "results", lang,
+        plots = mod_plots_ui("plots", lang),
+        thresholds = mod_thresholds_ui("thresholds", lang)
       )
     ),
 
-    # Tab: Quality
-    bslib::nav_panel(
-      title = tr("nav_quality", lang),
-      value = "quality",
-      icon = shiny::icon("clipboard-check"),
-      app_page(mod_quality_ui("quality", lang))
+    tab("quality", mod_quality_ui("quality", lang)),
+
+    tab(
+      "report",
+      mod_report_ui("report", lang,
+                    sections = mod_settings_sections_ui("settings", lang))
     ),
 
-    # Tab: Report
-    bslib::nav_panel(
-      title = tr("nav_report", lang),
-      value = "report",
-      icon = shiny::icon("file-pdf"),
-      app_page(mod_report_ui("report", lang))
-    ),
     bslib::nav_spacer(),
     bslib::nav_item(
       shiny::div(
         class = "app-toolbar",
-        bslib::input_dark_mode(id = "dark_mode", mode = "light"),
+        bslib::input_dark_mode(
+          id = "dark_mode", mode = "light",
+          `data-label` = tr("dark_mode_label", lang),
+          `data-i18n-attr` = "data-label:dark_mode_label"
+        ),
         shiny::actionButton(
           "lang_switch",
-          label = if (lang == "en") "FR" else "EN",
+          label = i18n_text("switch_language_short", lang),
           class = "btn-outline-light btn-sm",
-          `aria-label` = if (lang == "en") "Switch language to French" else "Passer l'interface en anglais"
+          `aria-label` = tr("switch_language", lang),
+          `data-i18n-attr` = "aria-label:switch_language"
         )
       )
     )
