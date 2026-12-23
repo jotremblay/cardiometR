@@ -665,12 +665,14 @@ build_validity_block <- function(analysis, labels, language = "en",
 #' @param config A [ReportConfig] object.
 #' @param labels The label list for the report language.
 #' @param language Language code.
+#' @param figures Whether the report contains the figures. The expected VO2 is
+#'   shown only there, so its equation is listed only with them.
 #'
 #' @return A named list of template values.
 #'
 #' @keywords internal
 build_analysis_params_block <- function(analysis, config, labels,
-                                        language = "en") {
+                                        language = "en", figures = TRUE) {
   # Window used for peak detection; the data slot only holds the sampling
   # interval of an already-averaged file (e.g. 10 s), not the analysis window.
   window_s <- tryCatch(analysis@peaks@averaging_s, error = function(e) NULL) %||%
@@ -709,6 +711,13 @@ build_analysis_params_block <- function(analysis, config, labels,
   # block loses a row and the grid falls out of step.
   as_cell <- function(x) {
     if (is.null(x) || length(x) == 0 || is.na(x[[1]])) "\u2014" else as.character(x[[1]])
+  }
+  expected <- if (figures) {
+    describe_expected_vo2(analysis_modality(analysis), config@expected_vo2_equation,
+                          config@expected_efficiency, language, limits = FALSE)
+  }
+  if (!is.null(expected)) {
+    rows <- append(rows, list(list(labels$param_expected, expected)), after = 5)
   }
   rows <- lapply(rows, function(row) c(as_cell(row[[1]]), as_cell(row[[2]])))
 

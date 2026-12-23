@@ -287,6 +287,8 @@ p { max-width: 70ch; }
   gap: 0 1.25rem;
   align-items: end;
 }
+/* The wrapper has no box of its own, so its field takes the full row. */
+.field-wide > .form-group { grid-column: 1 / -1; }
 .field-help { color: var(--ink-soft); font-size: 0.875rem; margin-bottom: 0; }
 .derived-field { margin-bottom: 1rem; }
 .derived-field .control-label { display: block; }

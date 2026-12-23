@@ -9,7 +9,9 @@ generate_report_graphs(
   language = "en",
   athlete_sport = NULL,
   athlete_level = "recreational",
-  prediction_source = "jones"
+  prediction_source = "jones",
+  expected_equation = NULL,
+  expected_efficiency = 0.2
 )
 }
 \arguments{
@@ -22,6 +24,9 @@ generate_report_graphs(
 \item{athlete_level}{Competitive level}
 
 \item{prediction_source}{Prediction equation source: "jones" or "prefaut"}
+
+\item{expected_equation, expected_efficiency}{Expected VO2 line; see
+\code{\link[=plot_cpet_panel]{plot_cpet_panel()}}}
 }
 \value{
 List with graph file paths

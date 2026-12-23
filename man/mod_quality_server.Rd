@@ -10,7 +10,8 @@ mod_quality_server(
   cpet_data,
   analysis,
   dark_mode = shiny::reactive(FALSE),
-  participant = shiny::reactive(NULL)
+  participant = shiny::reactive(NULL),
+  settings = shiny::reactive(list())
 )
 }
 \arguments{
@@ -25,6 +26,8 @@ mod_quality_server(
 \item{dark_mode}{Reactive flag, \code{TRUE} when plots are drawn on a dark surface.}
 
 \item{participant}{Reactive participant as corrected by the operator, or \code{NULL}.}
+
+\item{settings}{Reactive settings list from the settings module.}
 }
 \value{
 A list with reactive values:

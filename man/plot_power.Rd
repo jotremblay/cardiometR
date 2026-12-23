@@ -8,6 +8,7 @@ plot_power(
   x,
   show_vo2 = TRUE,
   expected_efficiency = 0.2,
+  expected_equation = NULL,
   language = "en",
   dark = FALSE
 )
@@ -17,8 +18,12 @@ plot_power(
 
 \item{show_vo2}{Overlay VO2 on secondary axis}
 
-\item{expected_efficiency}{Gross mechanical efficiency for expected VO2 line
-(default 0.20). Set to NULL to hide expected line.}
+\item{expected_efficiency}{Gross efficiency as a fraction (default 0.20), used
+when \code{expected_equation = "gross_efficiency"}. Set to NULL to hide the
+expected VO2 line.}
+
+\item{expected_equation}{Equation of the expected VO2 line: \code{"acsm"}
+(default) or \code{"gross_efficiency"}. See \code{\link[=calculate_expected_vo2_cycling]{calculate_expected_vo2_cycling()}}.}
 
 \item{language}{Language for labels}
 
@@ -29,8 +34,8 @@ A ggplot2 object
 }
 \description{
 Plots power output against time with VO2 overlay option.
-When show_vo2 is TRUE and expected_efficiency is provided, overlays
-an expected VO2 dashed line based on mechanical efficiency.
+When show_vo2 is TRUE, a dashed line shows the expected VO2, and dotted lines
+show slopes of 8, 10 and 12 mL/min/W for comparison.
 }
 \examples{
 \dontrun{

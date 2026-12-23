@@ -9,7 +9,9 @@
 #' @param settings Optional named list of analysis settings. Recognised keys:
 #'   `averaging_method`, `averaging_window`, `threshold_methods`, `protocol`,
 #'   `stage_duration`, `increment_size`, `modality`, `starting_intensity`,
-#'   `athlete_sport`, `athlete_level`. Missing keys use package defaults.
+#'   `athlete_sport`, `athlete_level`. Missing keys use package defaults. A
+#'   missing `modality` is read from the recorded signals: `"treadmill"` when
+#'   the file has a speed, `"cycling"` otherwise.
 #' @param participant Optional `Participant` object that overrides the one
 #'   stored on `data`.
 #' @param threshold_override Optional list with `vt1_vo2` and/or `vt2_vo2`
@@ -44,7 +46,7 @@ analyze_cpet <- function(
     protocol = settings$protocol %||% "ramp",
     stage_duration = settings$stage_duration %||% 60,
     increment_size = settings$increment_size %||% 25,
-    modality = settings$modality %||% "cycling",
+    modality = settings$modality %||% signal_modality(data@breaths) %||% "cycling",
     starting_intensity = settings$starting_intensity %||% 0,
     athlete_sport = settings$athlete_sport %||% "cycling",
     athlete_level = settings$athlete_level %||% "recreational"

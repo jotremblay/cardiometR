@@ -26,6 +26,7 @@ R/
 ├── analyze.R                 # analyze_cpet() orchestration
 ├── methods-*.R               # S7 methods (average, peaks, thresholds, …)
 ├── import*.R                 # Dialect-based import engine
+├── expected-vo2.R            # Expected VO2 equations (ACSM, gross efficiency, Léger)
 ├── plots.R                   # ggplot2 visualization functions
 ├── report.R                  # generate_report() public API
 ├── report-data.R             # Template data builders

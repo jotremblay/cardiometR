@@ -921,6 +921,11 @@ CpetAnalysis <- new_class("CpetAnalysis",
 #' @param output_format Output format (default "pdf")
 #' @param template Optional path to custom Typst template
 #' @param prediction_source Prediction equation source: "jones" or "prefaut" (default "jones")
+#' @param expected_vo2_equation Equation of the expected VO2 line in the figures.
+#'   Cycling: `"acsm"` (default) or `"gross_efficiency"`. Treadmill: `"leger"`
+#'   (default), `"leger_simplified"` or `"acsm"`.
+#' @param expected_efficiency Gross efficiency as a fraction (default 0.20), used
+#'   by `"gross_efficiency"`
 #'
 #' @return A ReportConfig S7 object
 #'
@@ -955,6 +960,25 @@ ReportConfig <- new_class("ReportConfig",
       validator = function(value) {
         if (!value %in% c("jones", "prefaut")) {
           return("prediction_source must be 'jones' or 'prefaut'")
+        }
+        NULL
+      }
+    ),
+    expected_vo2_equation = new_property(class_character | NULL,
+      default = NULL,
+      validator = function(value) {
+        valid <- unique(unlist(expected_vo2_equations))
+        if (length(value) > 0 && !all(value %in% valid)) {
+          return(paste("expected_vo2_equation must be one of:", paste(valid, collapse = ", ")))
+        }
+        NULL
+      }
+    ),
+    expected_efficiency = new_property(class_numeric,
+      default = 0.20,
+      validator = function(value) {
+        if (!is_valid_gross_efficiency(100 * value)) {
+          return("expected_efficiency must be between 0.10 and 0.35")
         }
         NULL
       }
@@ -1067,6 +1091,8 @@ ExerciseQualityCriteria <- new_class("ExerciseQualityCriteria",
 #'
 #' @param modality Exercise modality: "cycling" or "treadmill"
 #' @param expected_vo2_slope Expected VO2/workload slope (mL/min/W for cycling, mL/kg/min/kph for treadmill)
+#' @param expected_vo2_equation Equation of the expected VO2 in `stage_details`, or
+#'   NULL when the modality has none
 #' @param actual_vo2_slope Observed VO2/workload slope from linear regression
 #' @param slope_deviation_pct Percentage deviation from expected slope
 #' @param slope_acceptable Logical indicating if slope is within acceptable range (+/- 15%)
@@ -1101,6 +1127,7 @@ ProtocolQuality <- new_class("ProtocolQuality",
 
     # VO2/workload relationship
     expected_vo2_slope = class_numeric | NULL,
+    expected_vo2_equation = class_character | NULL,
     actual_vo2_slope = class_numeric | NULL,
     slope_deviation_pct = class_numeric | NULL,
     slope_acceptable = class_logical | NULL,

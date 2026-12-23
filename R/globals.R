@@ -96,7 +96,6 @@ utils::globalVariables(c(
   "pct_label",
   "status_lbl",
   "yintercept",
-  "is_std",
   "slope_lbl",
   "ref_y",
   "xmid"

@@ -1,5 +1,31 @@
 # cardiometR (development version)
 
+## Expected VO2
+
+* The equation of the expected VO2 is now a setting, in Configure, Protocol. For
+  cycling: ACSM (default), or the gross efficiency expected for a population
+  (sedentary 18%, recreational 20%, competitive 21%, elite 23%, or another
+  value). For a treadmill: Léger and Mercier, 2.209 + 3.163 × speed (default);
+  its simplified form, 3.5 × speed; or ACSM.
+* The stage table on the Quality tab, the expected line of the plots and the PDF
+  figures use the same equation. The table and the PDF state it.
+* The stage table no longer uses 250 + 10 × power. This equation ignored body
+  mass.
+* The stage table uses the measured power of each stage. Before, powers were
+  rounded to a multiple of the increment, for example 265 W to 275 W.
+* Treadmill tests have a stage table, and the nine-panel figure shows their VO2
+  against speed.
+* The VO2/W slope is compared with the ACSM slope, 10.8 mL/min/W, instead of 10.
+  The accepted range becomes 9.2 to 12.4 mL/min/W, so the protocol score of a
+  test near the old limits can change.
+* `analyze_cpet()` reads the modality from the recorded signals when none is
+  given. Before, it recorded treadmill tests as cycling.
+* `calculate_expected_vo2_cycling()` and `calculate_expected_vo2_treadmill()`
+  gain `equation`. `plot_cpet_panel()`, `plot_power()`,
+  `assess_protocol_quality()` and `assess_quality()` gain `expected_equation`.
+  `ReportConfig()` gains `expected_vo2_equation` and `expected_efficiency`.
+  `expected_gross_efficiency()` is new and lists the sources of its values.
+
 ## Shiny app: new interface
 
 * The Results tab opens on the peak values and a threshold scale, which places

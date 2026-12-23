@@ -583,3 +583,33 @@ test_that("the effort criteria follow the corrected age", {
     }
   )
 })
+
+test_that("the settings return the equation of the modality in use", {
+  skip_if_not_installed("shiny")
+  shiny::testServer(
+    mod_settings_server,
+    args = list(language = shiny::reactiveVal("en")),
+    {
+      session$setInputs(modality = "cycling", expected_cycling = "acsm",
+                        expected_treadmill = "leger", gross_efficiency = 20)
+      expect_identical(settings()$expected_equation, "acsm")
+
+      session$setInputs(expected_cycling = "ge_elite")
+      expect_identical(settings()$expected_equation, "gross_efficiency")
+      expect_equal(settings()$gross_efficiency, expected_gross_efficiency("elite"))
+
+      session$setInputs(expected_cycling = "ge_custom", gross_efficiency = 21.5)
+      expect_equal(settings()$gross_efficiency, 21.5)
+      # An empty or impossible value returns to the default.
+      for (value in list(NA, 2, 80)) {
+        session$setInputs(gross_efficiency = value)
+        expect_equal(settings()$gross_efficiency, 20)
+      }
+
+      session$setInputs(modality = "treadmill")
+      expect_identical(settings()$expected_equation, "leger")
+      session$setInputs(modality = "other")
+      expect_null(settings()$expected_equation)
+    }
+  )
+})

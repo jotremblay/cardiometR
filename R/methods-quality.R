@@ -199,23 +199,25 @@ detect_vo2_plateau <- function(breaths, threshold = 150, window_s = 30) {
 method(assess_protocol_quality, CpetData) <- function(x,
                                                        modality = "auto",
                                                        expected_slope = NULL,
+                                                       expected_equation = NULL,
+                                                       expected_efficiency = 0.20,
                                                        ...) {
   breaths <- x@breaths
 
   # --- Determine Modality ---
   if (modality == "auto") {
     modality <- detect_modality(breaths, x@metadata@protocol)
+  } else if (!modality %in% c("cycling", "treadmill")) {
+    modality <- "unknown"
   }
+  expected_equation <- resolve_expected_equation(expected_equation, modality)
 
   # --- Expected VO2/Workload Slope ---
-  if (is.null(expected_slope)) {
-    expected_slope <- if (modality == "cycling") {
-      10.0  # mL/min/W (Wasserman standard)
-    } else if (modality == "treadmill") {
-      NULL  # Treadmill uses metabolic equations, not simple slope
-    } else {
-      NULL
-    }
+  # Always the ACSM slope, whichever equation gives the expected VO2. A constant
+  # gross efficiency includes resting metabolism in every watt, so its slope is
+  # not the one measured during an incremental test. Treadmill tests have none.
+  if (is.null(expected_slope) && modality == "cycling") {
+    expected_slope <- acsm_cycling_slope
   }
 
   # --- Test Duration ---
@@ -240,7 +242,12 @@ method(assess_protocol_quality, CpetData) <- function(x,
   slope_acceptable <- slope_result$acceptable
   r_squared <- slope_result$r_squared
   r_squared_acceptable <- !is.null(r_squared) && r_squared >= 0.90
-  stage_details <- slope_result$stage_details
+  stage_details <- calculate_stage_expected_vo2(
+    breaths, modality,
+    weight_kg = x@participant@weight_kg,
+    equation = expected_equation,
+    efficiency = expected_efficiency
+  )
 
   # --- Stage Consistency ---
   stage_result <- analyze_stage_consistency(breaths)
@@ -268,6 +275,7 @@ method(assess_protocol_quality, CpetData) <- function(x,
   ProtocolQuality(
     modality = modality,
     expected_vo2_slope = expected_slope,
+    expected_vo2_equation = expected_equation,
     actual_vo2_slope = actual_vo2_slope,
     slope_deviation_pct = slope_deviation_pct,
     slope_acceptable = slope_acceptable,
@@ -302,6 +310,11 @@ detect_modality <- function(breaths, protocol) {
     return("cycling")
   }
   if (grepl("treadmill|bruce|balke|walk|run", protocol_lower)) {
+    return("treadmill")
+  }
+
+  # Same order as detect_protocol_config(): some treadmills also report a power.
+  if (has_signal(breaths, "speed_kmh")) {
     return("treadmill")
   }
 
@@ -368,15 +381,14 @@ calculate_exercise_duration <- function(breaths) {
 #' @param breaths Breath data tibble
 #' @param expected_slope Expected slope (mL/min/W)
 #' @param modality Exercise modality
-#' @return List with actual_slope, deviation_pct, acceptable, r_squared, stage_details
+#' @return List with actual_slope, deviation_pct, acceptable, r_squared
 #' @keywords internal
 analyze_vo2_workload_relationship <- function(breaths, expected_slope, modality) {
   result <- list(
     actual_slope = NULL,
     deviation_pct = NULL,
     acceptable = NULL,
-    r_squared = NULL,
-    stage_details = NULL
+    r_squared = NULL
   )
 
   # Need power data for cycling analysis
@@ -423,52 +435,89 @@ analyze_vo2_workload_relationship <- function(breaths, expected_slope, modality)
     result$acceptable <- abs(result$deviation_pct) <= 15  # +/- 15% is acceptable
   }
 
-  # Stage-by-stage analysis
-  result$stage_details <- calculate_stage_expected_vo2(breaths, expected_slope)
-
   result
+}
+
+
+#' Group Breaths by Stage Intensity
+#'
+#' Finds the stages of a step test from the measured power or speed. When the
+#' intensity changes continuously, as in a ramp test, breaths are grouped in
+#' intervals of one increment.
+#'
+#' @param breaths Breath data tibble
+#' @param column Intensity column: `"power_w"` or `"speed_kmh"`
+#' @return `breaths` with a positive intensity, and the group in `.stage`
+#' @keywords internal
+group_by_intensity <- function(breaths, column) {
+  breaths <- breaths[!is.na(breaths[[column]]) & breaths[[column]] > 0, , drop = FALSE]
+  if (nrow(breaths) == 0) return(dplyr::mutate(breaths, .stage = numeric()))
+
+  # Small variations around a constant intensity belong to one stage.
+  unit <- if (column == "speed_kmh") 0.5 else 5
+  level <- round(breaths[[column]] / unit) * unit
+  time_at_level <- tapply(breaths$time_s, level, function(t) diff(range(t)))
+  held <- as.numeric(names(time_at_level)[time_at_level >= 45])
+
+  if (mean(level %in% held) < 0.8) {
+    increment <- if (column == "speed_kmh") 1 else detect_power_increment(breaths[[column]])
+    level <- round(breaths[[column]] / increment) * increment
+  }
+  breaths$.stage <- level
+  breaths[level > 0, , drop = FALSE]
 }
 
 
 #' Calculate Expected VO2 per Stage
 #'
+#' The expected VO2 is calculated from the mean measured power or speed of the
+#' stage, not from a rounded value.
+#'
 #' @param breaths Breath data tibble
-#' @param expected_slope Expected slope (mL/min/W)
-#' @return Data frame with stage, power_w, expected_vo2, actual_vo2, deviation_pct
+#' @param modality `"cycling"` or `"treadmill"`
+#' @param weight_kg Body mass in kilograms
+#' @param equation Prediction equation (NULL = default for the modality)
+#' @param efficiency Gross efficiency as a fraction
+#' @return Data frame with power_w or speed_kmh, n_breaths, actual_vo2,
+#'   expected_vo2 and deviation_pct, or NULL when there is no stage
 #' @keywords internal
-calculate_stage_expected_vo2 <- function(breaths, expected_slope) {
-  if (is.null(expected_slope) || !"power_w" %in% names(breaths)) {
+calculate_stage_expected_vo2 <- function(breaths, modality, weight_kg,
+                                         equation = NULL, efficiency = 0.20) {
+  column <- switch(modality, cycling = "power_w", treadmill = "speed_kmh")
+  if (is.null(column) || !has_signal(breaths, column)) {
     return(NULL)
   }
 
-  # Group by power levels (rounded to detected increment)
-  power_increment <- detect_power_increment(breaths$power_w)
-  breaths_with_stage <- breaths |>
-    dplyr::filter(!is.na(power_w), power_w > 0) |>
-    dplyr::mutate(stage_power = round(power_w / power_increment) * power_increment) |>
-    dplyr::filter(stage_power > 0)
-
-  if (nrow(breaths_with_stage) == 0) {
-    return(NULL)
+  # The VO2 of recovery does not correspond to its intensity.
+  if ("phase" %in% names(breaths)) {
+    breaths <- breaths[!tolower(breaths$phase) %in% c("recovery", "cool"), , drop = FALSE]
   }
 
-  # Summarize by stage
-  stage_summary <- breaths_with_stage |>
-    dplyr::group_by(stage_power) |>
+  stages <- group_by_intensity(breaths, column) |>
+    dplyr::group_by(.data$.stage) |>
     dplyr::summarize(
-      actual_vo2 = mean(vo2_ml, na.rm = TRUE),
+      intensity = mean(.data[[column]]),
       n_breaths = dplyr::n(),
+      actual_vo2 = mean(vo2_ml, na.rm = TRUE),
       .groups = "drop"
     ) |>
-    dplyr::filter(n_breaths >= 5) |>  # Need at least 5 breaths per stage
-    dplyr::mutate(
-      # Expected VO2 = resting VO2 (250 mL/min) + slope * power
-      expected_vo2 = 250 + expected_slope * stage_power,
-      deviation_pct = 100 * (actual_vo2 - expected_vo2) / expected_vo2
-    ) |>
-    dplyr::rename(power_w = stage_power)
+    dplyr::filter(n_breaths >= 5)  # Need at least 5 breaths per stage
 
-  as.data.frame(stage_summary)
+  if (nrow(stages) == 0) {
+    return(NULL)
+  }
+
+  expected <- expected_vo2_at(stages$intensity, modality, weight_kg,
+                              equation = equation, efficiency = efficiency)
+  out <- data.frame(
+    intensity = stages$intensity,
+    n_breaths = stages$n_breaths,
+    actual_vo2 = stages$actual_vo2,
+    expected_vo2 = expected,
+    deviation_pct = 100 * (stages$actual_vo2 - expected) / expected
+  )
+  names(out)[1] <- column
+  out
 }
 
 
@@ -484,12 +533,7 @@ analyze_stage_consistency <- function(breaths) {
     return(result)
   }
 
-  # Group by power levels using detected increment
-  power_increment <- detect_power_increment(breaths$power_w)
-  breaths_with_stage <- breaths |>
-    dplyr::filter(!is.na(power_w), power_w > 0) |>
-    dplyr::mutate(stage_power = round(power_w / power_increment) * power_increment) |>
-    dplyr::filter(stage_power > 0)
+  breaths_with_stage <- group_by_intensity(breaths, "power_w")
 
   if (nrow(breaths_with_stage) == 0) {
     return(result)
@@ -497,7 +541,7 @@ analyze_stage_consistency <- function(breaths) {
 
   # Calculate CV within each stage
   stage_stats <- breaths_with_stage |>
-    dplyr::group_by(stage_power) |>
+    dplyr::group_by(.data$.stage) |>
     dplyr::summarize(
       n = dplyr::n(),
       mean_vo2 = mean(vo2_ml, na.rm = TRUE),
@@ -881,11 +925,19 @@ generate_data_quality_recommendations <- function(pct_aberrant, pct_missing_hr,
 #' @usage NULL
 method(assess_quality, CpetData) <- function(x, rpe = NULL, lactate = NULL,
                                              language = "en",
-                                             criteria_data = NULL, ...) {
+                                             criteria_data = NULL,
+                                             modality = "auto",
+                                             expected_equation = NULL,
+                                             expected_efficiency = 0.20, ...) {
   # Get individual assessments
   exercise_criteria <- assess_maximal_criteria(criteria_data %||% x,
                                                rpe = rpe, lactate = lactate)
-  protocol_quality <- assess_protocol_quality(x)
+  protocol_quality <- assess_protocol_quality(
+    x,
+    modality = modality,
+    expected_equation = expected_equation,
+    expected_efficiency = expected_efficiency
+  )
   data_quality <- assess_data_quality(x, language = language)
 
   # Calculate overall score (weighted average)

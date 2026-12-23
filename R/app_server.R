@@ -101,7 +101,8 @@ app_server <- function(input, output, session) {
     cpet_data = upload_result$cpet_data,
     analysis = results_result$analysis,
     dark_mode = dark_mode,
-    participant = participant_result$participant
+    participant = participant_result$participant,
+    settings = settings_result$settings
   )
 
   # ---- Module: Report ----

@@ -77,6 +77,9 @@ generate_report <- function(analysis,
 
   language <- config@language
   prediction_source <- config@prediction_source
+  # Stops here when the equation belongs to the other modality.
+  expected_equation <- resolve_expected_equation(config@expected_vo2_equation,
+                                                 analysis_modality(analysis))
 
   # Get labels for the report
   labels <- get_report_labels(language)
@@ -104,7 +107,9 @@ generate_report <- function(analysis,
   if (include_graphs && graphs_enabled) {
     graph_files <- tryCatch(
       generate_report_graphs(analysis, language, athlete_sport, athlete_level,
-                             prediction_source = prediction_source),
+                             prediction_source = prediction_source,
+                             expected_equation = expected_equation,
+                             expected_efficiency = config@expected_efficiency),
       error = function(e) {
         cli::cli_warn(c(
           "Graph generation failed; report will show a missing-graphs banner.",
@@ -259,6 +264,7 @@ get_report_labels <- function(language = "en") {
     param_peak_rule_value = "highest %d s average",
     param_thresholds = "Thresholds",
     param_predicted = "Predicted values",
+    param_expected = "Expected VO2",
     param_exclusion = "Exclusion rule",
     param_exclusion_value = "+/- 3 SD (Lamarra)",
     param_render = "Render",
@@ -386,6 +392,7 @@ get_report_labels <- function(language = "en") {
     param_peak_rule_value = "moyenne %d s la plus \u00e9lev\u00e9e",
     param_thresholds = "Seuils",
     param_predicted = "Valeurs pr\u00e9dites",
+    param_expected = "VO2 attendu",
     param_exclusion = "R\u00e8gle d'exclusion",
     param_exclusion_value = "+/- 3 ET (Lamarra)",
     param_render = "Rendu",

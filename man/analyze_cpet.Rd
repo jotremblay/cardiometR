@@ -17,7 +17,9 @@ analyze_cpet(
 \item{settings}{Optional named list of analysis settings. Recognised keys:
 \code{averaging_method}, \code{averaging_window}, \code{threshold_methods}, \code{protocol},
 \code{stage_duration}, \code{increment_size}, \code{modality}, \code{starting_intensity},
-\code{athlete_sport}, \code{athlete_level}. Missing keys use package defaults.}
+\code{athlete_sport}, \code{athlete_level}. Missing keys use package defaults. A
+missing \code{modality} is read from the recorded signals: \code{"treadmill"} when
+the file has a speed, \code{"cycling"} otherwise.}
 
 \item{participant}{Optional \code{Participant} object that overrides the one
 stored on \code{data}.}

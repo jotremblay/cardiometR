@@ -66,7 +66,8 @@ mod_quality_ui <- function(id, language = "en") {
                       shiny::textOutput(ns("stage_count"), inline = TRUE))
         ),
         value = "stage_details",
-        DT::dataTableOutput(ns("stage_table"))
+        DT::dataTableOutput(ns("stage_table")),
+        shiny::uiOutput(ns("stage_equation"))
       ),
       bslib::accordion_panel(
         title = i18n_text("outlier_cleaning_title", language),
@@ -105,6 +106,7 @@ mod_quality_ui <- function(id, language = "en") {
 #' @param analysis Reactive CpetAnalysis object from results module.
 #' @param dark_mode Reactive flag, `TRUE` when plots are drawn on a dark surface.
 #' @param participant Reactive participant as corrected by the operator, or `NULL`.
+#' @param settings Reactive settings list from the settings module.
 #'
 #' @return A list with reactive values:
 #'   - `quality`: Reactive QualityAssessment object.
@@ -113,7 +115,8 @@ mod_quality_ui <- function(id, language = "en") {
 #' @keywords internal
 mod_quality_server <- function(id, language, cpet_data, analysis,
                                dark_mode = shiny::reactive(FALSE),
-                               participant = shiny::reactive(NULL)) {
+                               participant = shiny::reactive(NULL),
+                               settings = shiny::reactive(list())) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
 
@@ -189,6 +192,15 @@ mod_quality_server <- function(id, language, cpet_data, analysis,
       shiny::updateNumericInput(session, "lactate_input", value = NA)
     })
 
+    expected <- shiny::reactive({
+      s <- settings()
+      list(
+        modality = s$modality %||% "auto",
+        equation = s$expected_equation,
+        efficiency = (s$gross_efficiency %||% default_gross_efficiency_pct) / 100
+      )
+    })
+
     # Compute quality assessment
     quality <- shiny::reactive({
       data <- cpet_data()
@@ -203,7 +215,10 @@ mod_quality_server <- function(id, language, cpet_data, analysis,
       a <- tryCatch(analysis(), error = function(e) NULL)
       assess_quality(data, rpe = rpe_value(), lactate = lactate_value(),
                      language = language(),
-                     criteria_data = if (!is.null(a)) a@data)
+                     criteria_data = if (!is.null(a)) a@data,
+                     modality = expected()$modality,
+                     expected_equation = expected()$equation,
+                     expected_efficiency = expected()$efficiency)
     })
 
     # Render overall summary
@@ -466,6 +481,7 @@ mod_quality_server <- function(id, language, cpet_data, analysis,
       with_unit <- function(key, unit) sprintf("%s (%s)", tr_ui(key, lang), unit)
       columns <- c(
         power_w = with_unit("power", tr("unit_watts", lang)),
+        speed_kmh = with_unit("speed", tr("unit_kmh", lang)),
         n_breaths = tr("breaths_label", lang),
         actual_vo2 = with_unit("actual_vo2", tr("unit_ml_min", lang)),
         expected_vo2 = with_unit("expected_vo2", tr("unit_ml_min", lang)),
@@ -473,7 +489,7 @@ mod_quality_server <- function(id, language, cpet_data, analysis,
       )
       df <- as.data.frame(q@protocol_quality@stage_details)
       df <- df[, intersect(names(columns), names(df)), drop = FALSE]
-      digits <- ifelse(names(df) == "deviation_pct", 1, 0)
+      digits <- ifelse(names(df) %in% c("speed_kmh", "deviation_pct"), 1, 0)
       deviation <- match("deviation_pct", names(df))
       names(df) <- unname(columns[names(df)])
 
@@ -496,6 +512,20 @@ mod_quality_server <- function(id, language, cpet_data, analysis,
         )
       }
       dt
+    })
+
+    # The equation behind the expected values, and where it applies.
+    output$stage_equation <- shiny::renderUI({
+      pq <- quality()@protocol_quality
+      lang <- language()
+      if (is.null(pq@stage_details)) return(NULL)
+      shiny::p(
+        class = "field-help mt-2",
+        subscript_gases(describe_expected_vo2(
+          pq@modality, pq@expected_vo2_equation, expected()$efficiency, lang
+        )),
+        tr("expected_change_setting", lang)
+      )
     })
 
     # Recommendations are actions, so they are shown when there are some and

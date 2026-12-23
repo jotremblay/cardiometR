@@ -155,6 +155,7 @@ mod_plots_server <- function(id, language, analysis, settings = NULL,
             language = lang,
             averaging_window = s$averaging_window %||% 30,
             expected_efficiency = (s$gross_efficiency %||% default_gross_efficiency_pct) / 100,
+            expected_equation = s$expected_equation,
             modality = s$modality %||% NULL,
             dark = is_dark,
             include_phases = isTRUE(input$include_phases),
@@ -184,6 +185,8 @@ mod_plots_server <- function(id, language, analysis, settings = NULL,
             a,
             language = lang,
             expected_efficiency = (s$gross_efficiency %||% default_gross_efficiency_pct) / 100,
+            # This figure is always VO2 against power.
+            expected_equation = if (identical(s$modality, "cycling")) s$expected_equation,
             dark = is_dark
           )
         },

@@ -161,7 +161,8 @@ mod_results_server <- function(id, language, cpet_data, participant, settings,
         lang <- language()
         key <- rlang::hash(list(
           data, participant(), threshold_override(),
-          settings()[setdiff(names(settings()), "report_sections")]
+          settings()[setdiff(names(settings()), c("report_sections", "expected_equation",
+                                                  "gross_efficiency"))]
         ))
         if (identical(key, computed$key)) return(computed$value)
 

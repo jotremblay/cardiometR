@@ -455,8 +455,10 @@ build_template_data <- function(analysis, config, labels, clinical_notes, interp
   # What produced the numbers, printed so a second reader can reproduce
   # the analysis.
   template_data <- c(template_data,
-                     build_analysis_params_block(analysis, config, labels,
-                                                 language))
+                     build_analysis_params_block(
+                       analysis, config, labels, language,
+                       figures = is.null(report_sections) || "graphs" %in% report_sections
+                     ))
 
   # Add visual interpretation data
   visual_interp <- generate_visual_interpretation(analysis, config@language,

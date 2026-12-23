@@ -11,6 +11,8 @@ settings_defaults <- function() {
     threshold_methods = c("v_slope", "ve_vo2", "end_tidal"),
     athlete_sport = "",
     athlete_level = "recreational",
+    expected_cycling = "acsm",
+    expected_treadmill = "leger",
     gross_efficiency = default_gross_efficiency_pct,
     report_sections = c("protocol_details", "stage_table", "athlete_profile",
                         "population_norms", "estimates_caveats")
@@ -156,6 +158,30 @@ mod_settings_ui <- function(id, language = "en") {
           shiny::conditionalPanel(
             condition = "input.modality == 'cycling'",
             ns = ns,
+            class = "field-wide",
+            shiny::selectInput(
+              ns("expected_cycling"),
+              label = label("expected_vo2_equation"),
+              choices = expected_cycling_choices(language),
+              selected = defaults$expected_cycling,
+              width = "100%"
+            )
+          ),
+          shiny::conditionalPanel(
+            condition = "input.modality == 'treadmill'",
+            ns = ns,
+            class = "field-wide",
+            shiny::selectInput(
+              ns("expected_treadmill"),
+              label = label("expected_vo2_equation"),
+              choices = expected_treadmill_choices(language),
+              selected = defaults$expected_treadmill,
+              width = "100%"
+            )
+          ),
+          shiny::conditionalPanel(
+            condition = "input.modality == 'cycling' && input.expected_cycling == 'ge_custom'",
+            ns = ns,
             shiny::numericInput(
               ns("gross_efficiency"),
               label = label("gross_efficiency_setting"),
@@ -257,6 +283,47 @@ athlete_sport_choices <- function(language) {
   )
 }
 
+# The gross efficiency of each population is part of the choice, so the value in
+# use is visible without another field.
+expected_cycling_choices <- function(language) {
+  levels <- c("sedentary", "recreational", "competitive", "elite")
+  efficiency <- vapply(levels, expected_gross_efficiency, numeric(1))
+  stats::setNames(
+    c("acsm", paste0("ge_", levels), "ge_custom"),
+    c("ACSM",
+      sprintf(tr("expected_choice_ge", language),
+              tolower(vapply(levels, tr, character(1), language = language)),
+              vapply(efficiency, fmt_pct, character(1), language = language)),
+      tr("expected_choice_ge_custom", language))
+  )
+}
+
+expected_treadmill_choices <- function(language) {
+  stats::setNames(
+    c("leger", "leger_simplified", "acsm"),
+    c(tr("expected_choice_leger", language),
+      tr("expected_choice_leger_simplified", language),
+      "ACSM")
+  )
+}
+
+# The equation and gross efficiency (%) that the two dropdowns select.
+expected_vo2_setting <- function(modality, cycling, treadmill, custom_efficiency) {
+  efficiency <- default_gross_efficiency_pct
+  equation <- switch(modality, cycling = cycling, treadmill = treadmill)
+  if (identical(modality, "cycling") && startsWith(cycling, "ge_")) {
+    equation <- "gross_efficiency"
+    efficiency <- if (cycling != "ge_custom") {
+      expected_gross_efficiency(sub("^ge_", "", cycling))
+    } else if (is_valid_gross_efficiency(custom_efficiency)) {
+      custom_efficiency
+    } else {
+      default_gross_efficiency_pct
+    }
+  }
+  list(equation = equation, efficiency = efficiency)
+}
+
 #' Settings Module Server
 #'
 #' @param id Module namespace ID.
@@ -327,6 +394,12 @@ mod_settings_server <- function(id, language, cpet_data = shiny::reactive(NULL),
 
     # Reactive settings list
     settings <- shiny::reactive({
+      expected <- expected_vo2_setting(
+        input$modality %||% "cycling",
+        input$expected_cycling %||% defaults$expected_cycling,
+        input$expected_treadmill %||% defaults$expected_treadmill,
+        input$gross_efficiency
+      )
       list(
         averaging_method = input$avg_method %||% "rolling",
         averaging_window = input$avg_window %||% 30,
@@ -349,7 +422,8 @@ mod_settings_server <- function(id, language, cpet_data = shiny::reactive(NULL),
         # An empty checklist is NULL here, and NULL means "every section" to
         # generate_report(), so it is passed on as an empty vector.
         report_sections = input$report_sections %||% character(),
-        gross_efficiency = input$gross_efficiency %||% default_gross_efficiency_pct
+        expected_equation = expected$equation,
+        gross_efficiency = expected$efficiency
       )
     })
 
@@ -392,10 +466,14 @@ mod_settings_server <- function(id, language, cpet_data = shiny::reactive(NULL),
         other = tr("modality_other", lang),
         tr("modality_cycling", lang)
       )
+      default_equation <- switch(s$modality,
+        cycling = defaults$expected_cycling,
+        treadmill = defaults$expected_treadmill
+      )
       setting_summary(
         paste(protocol_label, tolower(modality_text), sep = ", "),
         !identical(s$protocol, defaults$protocol) ||
-          !isTRUE(s$gross_efficiency == defaults$gross_efficiency)
+          !identical(s$expected_equation, default_equation)
       )
     })
 
@@ -436,6 +514,10 @@ mod_settings_server <- function(id, language, cpet_data = shiny::reactive(NULL),
       shiny::updateRadioButtons(session, "protocol_type", selected = defaults$protocol)
       shiny::updateSelectInput(session, "athlete_sport", selected = defaults$athlete_sport)
       shiny::updateSelectInput(session, "athlete_level", selected = defaults$athlete_level)
+      shiny::updateSelectInput(session, "expected_cycling",
+                               selected = defaults$expected_cycling)
+      shiny::updateSelectInput(session, "expected_treadmill",
+                               selected = defaults$expected_treadmill)
       shiny::updateNumericInput(session, "gross_efficiency", value = defaults$gross_efficiency)
       fill_protocol()
     })
@@ -462,6 +544,15 @@ mod_settings_server <- function(id, language, cpet_data = shiny::reactive(NULL),
             tr("modality_other", lang))
         ),
         selected = input$modality
+      )
+
+      shiny::updateSelectInput(session, "expected_cycling",
+        choices = expected_cycling_choices(lang),
+        selected = input$expected_cycling
+      )
+      shiny::updateSelectInput(session, "expected_treadmill",
+        choices = expected_treadmill_choices(lang),
+        selected = input$expected_treadmill
       )
 
       shiny::updateSelectInput(session, "athlete_sport",

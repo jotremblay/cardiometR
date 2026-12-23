@@ -244,7 +244,9 @@ mod_report_server <- function(id, language, analysis, settings = shiny::reactive
         lab_name = if (nchar(input$lab_name %||% "") > 0) input$lab_name else NULL,
         lab_url = if (nchar(input$lab_url %||% "") > 0) input$lab_url else NULL,
         logo_path = logo_path(),
-        technician = if (nchar(input$technician %||% "") > 0) input$technician else NULL
+        technician = if (nchar(input$technician %||% "") > 0) input$technician else NULL,
+        expected_vo2_equation = settings()$expected_equation,
+        expected_efficiency = (settings()$gross_efficiency %||% default_gross_efficiency_pct) / 100
       )
     })
 
@@ -525,6 +527,8 @@ mod_report_server <- function(id, language, analysis, settings = shiny::reactive
                   lab_url = cfg@lab_url,
                   logo_path = cfg@logo_path,
                   technician = cfg@technician,
+                  expected_vo2_equation = cfg@expected_vo2_equation,
+                  expected_efficiency = cfg@expected_efficiency,
                   template = tpl_udem
                 )
               }

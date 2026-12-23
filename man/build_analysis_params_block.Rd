@@ -4,7 +4,13 @@
 \alias{build_analysis_params_block}
 \title{Build the Analysis-Parameters Block for the Report}
 \usage{
-build_analysis_params_block(analysis, config, labels, language = "en")
+build_analysis_params_block(
+  analysis,
+  config,
+  labels,
+  language = "en",
+  figures = TRUE
+)
 }
 \arguments{
 \item{analysis}{A \link{CpetAnalysis} object.}
@@ -14,6 +20,9 @@ build_analysis_params_block(analysis, config, labels, language = "en")
 \item{labels}{The label list for the report language.}
 
 \item{language}{Language code.}
+
+\item{figures}{Whether the report contains the figures. The expected VO2 is
+shown only there, so its equation is listed only with them.}
 }
 \value{
 A named list of template values.

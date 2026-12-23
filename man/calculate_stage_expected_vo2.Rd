@@ -4,17 +4,31 @@
 \alias{calculate_stage_expected_vo2}
 \title{Calculate Expected VO2 per Stage}
 \usage{
-calculate_stage_expected_vo2(breaths, expected_slope)
+calculate_stage_expected_vo2(
+  breaths,
+  modality,
+  weight_kg,
+  equation = NULL,
+  efficiency = 0.2
+)
 }
 \arguments{
 \item{breaths}{Breath data tibble}
 
-\item{expected_slope}{Expected slope (mL/min/W)}
+\item{modality}{\code{"cycling"} or \code{"treadmill"}}
+
+\item{weight_kg}{Body mass in kilograms}
+
+\item{equation}{Prediction equation (NULL = default for the modality)}
+
+\item{efficiency}{Gross efficiency as a fraction}
 }
 \value{
-Data frame with stage, power_w, expected_vo2, actual_vo2, deviation_pct
+Data frame with power_w or speed_kmh, n_breaths, actual_vo2,
+expected_vo2 and deviation_pct, or NULL when there is no stage
 }
 \description{
-Calculate Expected VO2 per Stage
+The expected VO2 is calculated from the mean measured power or speed of the
+stage, not from a rounded value.
 }
 \keyword{internal}

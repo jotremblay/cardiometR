@@ -10,11 +10,15 @@
 #' @param athlete_sport Sport for normative comparison (optional)
 #' @param athlete_level Competitive level
 #' @param prediction_source Prediction equation source: "jones" or "prefaut"
+#' @param expected_equation,expected_efficiency Expected VO2 line; see
+#'   [plot_cpet_panel()]
 #' @return List with graph file paths
 #' @keywords internal
 generate_report_graphs <- function(analysis, language = "en",
                                    athlete_sport = NULL, athlete_level = "recreational",
-                                   prediction_source = "jones") {
+                                   prediction_source = "jones",
+                                   expected_equation = NULL,
+                                   expected_efficiency = 0.20) {
   if (!requireNamespace("patchwork", quietly = TRUE)) {
     cli::cli_abort(c(
       "The {.pkg patchwork} package is required to generate the 9-panel report plot",
@@ -26,7 +30,10 @@ generate_report_graphs <- function(analysis, language = "en",
     analysis,
     language,
     athlete_sport,
-    athlete_level
+    athlete_level,
+    prediction_source,
+    expected_equation,
+    expected_efficiency
   )
 
   cached <- !is.null(report_graph_cache$key) &&
@@ -34,7 +41,13 @@ generate_report_graphs <- function(analysis, language = "en",
     is.list(report_graph_cache$plots)
 
   if (!cached) {
-    p_panel <- plot_cpet_panel(analysis, language = language)
+    p_panel <- plot_cpet_panel(
+      analysis,
+      language = language,
+      modality = analysis_modality(analysis),
+      expected_equation = expected_equation,
+      expected_efficiency = expected_efficiency
+    )
     p_vslope <- plot_v_slope(analysis, language = language)
     p_predicted <- plot_predicted_comparison(
       analysis,
@@ -591,7 +604,10 @@ build_phase7_template_data <- function(analysis, language, report_sections,
   out
 }
 
-build_report_graph_cache_key <- function(analysis, language, athlete_sport, athlete_level) {
+build_report_graph_cache_key <- function(analysis, language, athlete_sport, athlete_level,
+                                         prediction_source = "jones",
+                                         expected_equation = NULL,
+                                         expected_efficiency = 0.20) {
   breaths <- analysis@data@breaths
   peaks <- analysis@peaks
   thresholds <- analysis@thresholds
@@ -625,6 +641,10 @@ build_report_graph_cache_key <- function(analysis, language, athlete_sport, athl
     language,
     athlete_sport %||% "",
     athlete_level %||% "",
+    prediction_source,
+    analysis_modality(analysis) %||% "",
+    expected_equation %||% "",
+    expected_efficiency,
     sep = "|"
   )
 }
