@@ -298,3 +298,22 @@ test_that("a plot that holds only a message is marked", {
   expect_true(is_placeholder(plot_zscore_strip(analysis)))
   expect_false(is_placeholder(plot_v_slope(analysis)))
 })
+
+test_that("the smoothed plots print no formula message in the console", {
+  analysis <- analyze_cpet(read_cpet(
+    system.file("extdata", "example_cosmed.xlsx", package = "cardiometR"),
+    quiet = TRUE
+  ))
+  file <- withr::local_tempfile(fileext = ".png")
+  grDevices::png(file)
+  withr::defer(grDevices::dev.off())
+  plots <- list(
+    plot_ventilatory_indices(analysis),
+    plot_threshold_panel(analysis),
+    plot_gas_exchange(analysis, smooth = TRUE)
+  )
+  for (p in plots) {
+    said <- testthat::capture_messages(suppressWarnings(print(p)))
+    expect_no_match(paste(said, collapse = " "), "geom_smooth", fixed = TRUE)
+  }
+})

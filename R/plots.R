@@ -1116,7 +1116,7 @@ plot_gas_exchange <- function(x,
     ggplot2::theme(legend.position = "none")
 
   if (smooth) {
-    p <- p + ggplot2::geom_smooth(method = "loess", se = FALSE, linewidth = 1)
+    p <- p + ggplot2::geom_smooth(method = "loess", formula = y ~ x, se = FALSE, linewidth = 1)
   }
 
   p
@@ -2266,7 +2266,7 @@ plot_threshold_panel <- function(x,
     ggplot2::labs(x = NULL, y = gas_label("vco2", language = language)) +
     th_upper
   if (isTRUE(show_smooth) && nrow(ex) >= 10L) {
-    p_vslope <- p_vslope + ggplot2::geom_smooth(method = "loess", se = FALSE, color = col$vo2, linewidth = 0.7)
+    p_vslope <- p_vslope + ggplot2::geom_smooth(method = "loess", formula = y ~ x, se = FALSE, color = col$vo2, linewidth = 0.7)
   }
   p_vslope <- add_vt(p_vslope)
 
@@ -2298,7 +2298,7 @@ plot_threshold_panel <- function(x,
     ggplot2::labs(x = NULL, y = if (language == "fr") "\u00c9quivalents" else "Eq.") +
     th_upper
   if (isTRUE(show_smooth) && nrow(ex) >= 10L) {
-    p_eq <- p_eq + ggplot2::geom_smooth(method = "loess", se = FALSE, linewidth = 0.7)
+    p_eq <- p_eq + ggplot2::geom_smooth(method = "loess", formula = y ~ x, se = FALSE, linewidth = 0.7)
   }
   p_eq <- add_vt(p_eq)
 
@@ -2329,7 +2329,7 @@ plot_threshold_panel <- function(x,
       ggplot2::labs(x = NULL, y = "mmHg") +
       th_upper
     if (isTRUE(show_smooth) && nrow(ex) >= 10L) {
-      p_et <- p_et + ggplot2::geom_smooth(method = "loess", se = FALSE, linewidth = 0.7)
+      p_et <- p_et + ggplot2::geom_smooth(method = "loess", formula = y ~ x, se = FALSE, linewidth = 0.7)
     }
     panels <- c(panels, list(add_vt(p_et)))
   }
@@ -2341,7 +2341,7 @@ plot_threshold_panel <- function(x,
     ggplot2::labs(x = NULL, y = gas_label("ve", language = language)) +
     th_upper
   if (isTRUE(show_smooth) && nrow(ex) >= 10L) {
-    p_ve <- p_ve + ggplot2::geom_smooth(method = "loess", se = FALSE, color = col$ve, linewidth = 0.7)
+    p_ve <- p_ve + ggplot2::geom_smooth(method = "loess", formula = y ~ x, se = FALSE, color = col$ve, linewidth = 0.7)
   }
   panels <- c(panels, list(add_vt(p_ve)))
 
@@ -2525,7 +2525,7 @@ plot_ventilatory_indices <- function(x,
 
   p_oues <- ggplot2::ggplot(oues_df, ggplot2::aes(x = .data$log10_ve, y = .data$vo2_ml)) +
     geom_cpet_points(color = col$vo2, fill = pt_fill, size = 1.9, alpha = 0.8) +
-    ggplot2::geom_smooth(method = "lm", se = TRUE, color = col$vo2,
+    ggplot2::geom_smooth(method = "lm", formula = y ~ x, se = TRUE, color = col$vo2,
                          fill = col$ref_band, alpha = 0.20, linewidth = 0.9) +
     ggplot2::labs(
       title = "OUES",
@@ -2552,7 +2552,7 @@ plot_ventilatory_indices <- function(x,
 
   p_ve <- ggplot2::ggplot(ve_df, ggplot2::aes(x = .data$vco2_l, y = .data$ve_l)) +
     geom_cpet_points(color = col$ve, fill = pt_fill, size = 1.9, alpha = 0.8) +
-    ggplot2::geom_smooth(method = "lm", se = TRUE, color = col$ve,
+    ggplot2::geom_smooth(method = "lm", formula = y ~ x, se = TRUE, color = col$ve,
                          fill = col$ref_band, alpha = 0.20, linewidth = 0.9) +
     ggplot2::labs(
       title = expression(dot(V)[E] / dot(V)*CO[2]),

@@ -122,11 +122,11 @@ p { max-width: 70ch; }
 .app-brand { display: flex; align-items: center; gap: 0.625rem; }
 .app-brand-mark {
   display: inline-flex;
-  padding: 3px 6px;
+  padding: 2px;
   background: #fff;
   border-radius: var(--radius-small);
 }
-.app-brand-mark img { height: 26px; width: auto; }
+.app-brand-mark img { width: 32px; height: 32px; }
 .app-brand-title { font-size: 1.0625rem; font-weight: 600; }
 
 .navbar .navbar-nav .nav-link {

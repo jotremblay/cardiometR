@@ -52,6 +52,11 @@
 * The threshold sliders have a name and a value for screen readers. The arrow
   keys move them by one step, and the Tab key no longer changes their value.
 
+* The laboratory logo is centred and fills its white square. The empty margins
+  of the file are removed, so the logo is also larger in the PDF header.
+* The smoothed plots no longer print "`geom_smooth()` using formula" in the
+  console.
+
 ### Fixed in the PDF report
 
 * The report names the method of each threshold when the two differ, so a
