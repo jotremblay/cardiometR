@@ -7,6 +7,7 @@ utils::globalVariables(c(
   "time_bin",
   "time_min",
   "time_plot",
+  "signal",
   "vo2_ml",
   "vco2_ml",
   "ve_l",

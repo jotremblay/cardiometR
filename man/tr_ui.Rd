@@ -15,7 +15,7 @@ tr_ui(key, language = "en")
 A character string.
 }
 \description{
-Same as \code{\link[=tr]{tr()}}, with the gas symbols set with a subscript (VO\u2082, not VO2).
+Same as \code{\link[=tr]{tr()}}, with the gas symbols set with a subscript (subscript 2 in VO2).
 The translation files keep the plain form because the PDF template formats
 its own symbols.
 }

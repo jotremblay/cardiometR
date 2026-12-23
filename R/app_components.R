@@ -3,7 +3,7 @@
 
 #' Label Text for the Interface
 #'
-#' Same as [tr()], with the gas symbols set with a subscript (VO\u2082, not VO2).
+#' Same as [tr()], with the gas symbols set with a subscript (subscript 2 in VO2).
 #' The translation files keep the plain form because the PDF template formats
 #' its own symbols.
 #'
